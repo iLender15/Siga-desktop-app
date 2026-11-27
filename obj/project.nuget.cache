@@ -1,0 +1,10 @@
+{
+  "version": 2,
+  "dgSpecHash": "bBBQ30qQ03o=",
+  "success": true,
+  "projectFilePath": "/home/alexr/Projects/siga-desktop/siga-desktop.csproj",
+  "expectedPackageFiles": [
+    "/home/alexr/.nuget/packages/microsoft.aspnetcore.app.internal.assets/10.0.14/microsoft.aspnetcore.app.internal.assets.10.0.14.nupkg.sha512"
+  ],
+  "logs": []
+}
