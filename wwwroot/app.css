@@ -58,3 +58,85 @@ h1:focus {
 .form-floating > .form-control-plaintext:focus::placeholder, .form-floating > .form-control:focus::placeholder {
     text-align: start;
 }
+/* ---------- SIGA ---------- */
+:root {
+    --siga-verde: #2e6b3a;
+    --siga-verde-claro: #e8f1e4;
+}
+
+.btn-primary {
+    background-color: var(--siga-verde);
+    border-color: #265a31;
+}
+
+.btn-primary:hover, .btn-primary:focus {
+    background-color: #245530;
+    border-color: #1d4727;
+}
+
+a { color: #24683a; }
+
+h1 { font-size: 1.6rem; font-weight: 600; }
+
+.encabezado {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .75rem;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 1rem;
+}
+
+.migas { font-size: .85rem; margin-bottom: .25rem; }
+.migas a { text-decoration: none; }
+
+.table thead th {
+    font-size: .78rem;
+    text-transform: uppercase;
+    letter-spacing: .03em;
+    color: #5b6670;
+    white-space: nowrap;
+}
+
+.table td.num, .table th.num { text-align: right; font-variant-numeric: tabular-nums; }
+
+.fila-clic { cursor: pointer; }
+
+.kpi { border-left: 4px solid var(--siga-verde); }
+
+.login-fondo { background: linear-gradient(135deg, #1f4d2b, #4f7d3a 60%, #c9b458); }
+
+.pendiente { background: repeating-linear-gradient(45deg, #fafafa, #fafafa 10px, #f3f3f3 10px, #f3f3f3 20px); }
+
+.mapa-pendiente {
+    height: 260px;
+    display: flex; align-items: center; justify-content: center;
+    background: var(--siga-verde-claro);
+    border: 1px dashed #9bb98f;
+    border-radius: .5rem;
+    color: #557a4a;
+}
+
+.cronologia { list-style: none; padding-left: 0; border-left: 2px solid #cfd8cc; margin-left: .5rem; }
+.cronologia li { position: relative; padding: 0 0 1rem 1.25rem; }
+.cronologia li::before {
+    content: ""; position: absolute; left: -7px; top: .35rem;
+    width: 12px; height: 12px; border-radius: 50%; background: #9aa59a;
+}
+.cronologia li.t-Evento::before { background: #c0392b; }
+.cronologia li.t-Tarea::before { background: var(--siga-verde); }
+.cronologia li.t-Evaluacion::before { background: #2c7be5; }
+.cronologia li.t-Fotografia::before { background: #f0ad4e; }
+.cronologia li.t-Campana::before { background: #333; }
+
+.foto-evidencia { width: 220px; }
+.foto-evidencia img { width: 100%; height: 150px; object-fit: cover; }
+
+.barra { height: .6rem; background: #e9ecef; border-radius: .3rem; overflow: hidden; }
+.barra > div { height: 100%; background: var(--siga-verde); }
+
+@media print {
+    .sidebar, .top-row, .no-print { display: none !important; }
+}
+
+.badge { flex-shrink: 0; align-self: flex-start; }

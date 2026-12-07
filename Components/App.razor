@@ -1,5 +1,5 @@
-﻿<!DOCTYPE html>
-<html lang="en">
+<!DOCTYPE html>
+<html lang="es">
 
 <head>
     <meta charset="utf-8" />
@@ -11,13 +11,19 @@
     <link rel="stylesheet" href="@Assets["siga-desktop.styles.css"]" />
     <ImportMap />
     <link rel="icon" type="image/png" href="favicon.png" />
-    <HeadOutlet />
+    <HeadOutlet @rendermode="RenderModeSinPrerender" />
 </head>
 
 <body>
-    <Routes />
+    <Routes @rendermode="RenderModeSinPrerender" />
     <ReconnectModal />
     <script src="@Assets["_framework/blazor.web.js"]"></script>
 </body>
 
 </html>
+
+@code {
+    // Sin prerender: la sesión vive en ProtectedSessionStorage (requiere JS interop) y
+    // así evitamos llamadas dobles a la API.
+    private static readonly IComponentRenderMode RenderModeSinPrerender = new InteractiveServerRenderMode(prerender: false);
+}

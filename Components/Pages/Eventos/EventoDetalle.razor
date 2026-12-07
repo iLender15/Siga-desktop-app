@@ -1,0 +1,131 @@
+@page "/eventos/{Id:guid}"
+@inherits SigaPage
+
+<PageTitle>Evento · SIGA</PageTitle>
+
+<Alertas Error="@Error" Exito="@Exito" />
+
+@if (Cargando)
+{
+    <Spinner />
+}
+else if (_e is not null)
+{
+    <div class="migas">
+        <a href="eventos">Eventos</a> /
+        <a href="campanas/@_e.IdCampana">@L.Campana(_e.IdCampana)</a> /
+    </div>
+    <div class="encabezado">
+        <div>
+            <h1 class="mb-0">@L.TipoEvento(_e.IdTipoEvento)@(_e.SubtipoAgente is null ? "" : ": " + _e.SubtipoAgente)</h1>
+            <div class="d-flex gap-2 align-items-center mt-1">
+                <Badge Valor="_e.Severidad" /> <Badge Valor="_e.EstadoResolucion" />
+                <span class="text-muted small">@L.Potrero(_e.IdPotrero) · @L.EstablecimientoDePotrero(_e.IdPotrero)</span>
+            </div>
+        </div>
+        @if (PuedeGestionarAgronomia)
+        {
+            <div class="d-flex gap-2">
+                <a class="btn btn-primary" href="tareas/nueva?campana=@_e.IdCampana&evento=@_e.IdEvento">+ Crear tarea de respuesta</a>
+                <button class="btn btn-outline-secondary" @onclick="() => _sustituir = true">Corregir / sustituir</button>
+            </div>
+        }
+    </div>
+
+    <div class="row g-4">
+        <div class="col-lg-5">
+            <div class="card mb-4">
+                <div class="card-header"><strong>Detalle</strong></div>
+                <div class="card-body">
+                    <p>@_e.Descripcion</p>
+                    <dl class="row small mb-0">
+                        <dt class="col-5">Ocurrencia</dt><dd class="col-7">@Fecha(_e.FechaHoraOcurrencia)</dd>
+                        <dt class="col-5">Sincronizado</dt><dd class="col-7">@Fecha(_e.FechaHoraSincronizacion)</dd>
+                        <dt class="col-5">Registró</dt><dd class="col-7">@L.Usuario(_e.IdUsuarioRegistro)</dd>
+                        <dt class="col-5">Ubicación GPS</dt><dd class="col-7">@Coordenadas(_e.Latitud, _e.Longitud)</dd>
+                        <dt class="col-5">ID (UUID)</dt><dd class="col-7"><code class="small">@_e.IdEvento</code></dd>
+                    </dl>
+                </div>
+            </div>
+        </div>
+        <div class="col-lg-7">
+            <h5>Evidencia fotográfica <span class="small text-muted">(@_fotos.Count)</span></h5>
+            <div class="d-flex flex-wrap gap-3 mb-4">
+                @foreach (var f in _fotos)
+                {
+                    <div class="card foto-evidencia">
+                        <img src="@f.UrlAlmacenamiento" class="card-img-top" alt="Fotografía de evidencia" />
+                        <div class="card-body p-2 small">
+                            <div>@L.Usuario(f.IdUsuarioAutor)</div>
+                            <div class="text-muted">@Fecha(f.FechaHoraCaptura)</div>
+                            <div class="text-muted">@Coordenadas(f.Latitud, f.Longitud)</div>
+                            <div class="text-truncate text-muted" title="SHA-256: @f.HashIntegridadSha256">SHA-256: @f.HashIntegridadSha256[..12]…</div>
+                        </div>
+                    </div>
+                }
+                @if (_fotos.Count == 0)
+                {
+                    <div class="text-muted">Sin fotografías.</div>
+                }
+            </div>
+            <div class="small text-muted mb-4">Las fotografías son evidencia inmutable: no pueden eliminarse (RN-06).</div>
+
+            <h5>Tareas de respuesta</h5>
+            <div class="list-group">
+                @foreach (var (vinculo, tarea) in _respuestas)
+                {
+                    <a class="list-group-item list-group-item-action" href="tareas/@tarea.IdTarea">
+                        <div class="d-flex justify-content-between">
+                            <span>@L.TipoTarea(tarea.IdTipoTarea) — @L.Usuario(tarea.IdUsuarioEjecutor)</span>
+                            <Badge Valor="tarea.EstadoTarea" />
+                        </div>
+                        <div class="small text-muted">
+                            @if (vinculo.SolucionoProblema is { } s)
+                            {
+                                <span>Evaluación: <Badge Valor="s" /> a las @vinculo.TiempoTranscurridoHoras?.ToString("N0") h · @vinculo.ObservacionesResultado</span>
+                            }
+                            else
+                            {
+                                <span>Sin evaluar</span>
+                            }
+                        </div>
+                    </a>
+                }
+                @if (_respuestas.Count == 0)
+                {
+                    <div class="list-group-item text-muted">Aún no se crearon tareas para este evento.</div>
+                }
+            </div>
+        </div>
+    </div>
+
+    <Modal @bind-Visible="_sustituir" Titulo="Corregir evento">
+        <Pendiente Titulo="Sustitución de registros (HU-08)">
+            La corrección crea una nueva versión del evento y marca la actual como <em>Sustituido</em>, conservando la referencia.
+            El endpoint ya está disponible en la API; falta el formulario en este cliente.
+        </Pendiente>
+    </Modal>
+}
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+
+    private Evento? _e;
+    private List<Fotografia> _fotos = [];
+    private List<(EventoTarea, Tarea)> _respuestas = [];
+    private bool _sustituir;
+
+    protected override async Task CargarAsync()
+    {
+        _e = await Api.ObtenerAsync<Evento>(Id);
+        var f = Api.ListarAsync<Fotografia>(("IdEvento", Id));
+        var v = Api.ListarAsync<EventoTarea>(("IdEvento", Id), ("Estado", EstadoRegistro.Activo));
+        await Task.WhenAll(f, v);
+        _fotos = f.Result.OrderBy(x => x.FechaHoraCaptura).ToList();
+        var tareas = await Task.WhenAll(v.Result.Select(x => Api.ObtenerAsync<Tarea>(x.IdTarea)));
+        _respuestas = v.Result.Zip(tareas).ToList();
+    }
+
+    private static string Coordenadas(double? lat, double? lng) =>
+        lat is null || lng is null ? "—" : $"{lat:F5}, {lng:F5}";
+}

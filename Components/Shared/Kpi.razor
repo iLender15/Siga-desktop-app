@@ -1,0 +1,16 @@
+<div class="card kpi h-100">
+    <div class="card-body">
+        <div class="text-muted small text-uppercase">@Titulo</div>
+        <div class="fs-3 fw-semibold">@Valor</div>
+        @if (!string.IsNullOrEmpty(Subtitulo))
+        {
+            <div class="small text-muted">@Subtitulo</div>
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter] public string Titulo { get; set; } = "";
+    [Parameter] public string Valor { get; set; } = "";
+    [Parameter] public string? Subtitulo { get; set; }
+}

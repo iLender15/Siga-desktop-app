@@ -1,0 +1,56 @@
+@page "/catalogos"
+@inherits SigaPage
+
+<PageTitle>Catálogos · SIGA</PageTitle>
+
+<RoleGate Roles="[Rol.AdministradorGeneral, Rol.AdministradorEmpresa]">
+    <div class="encabezado">
+        <div>
+            <h1 class="mb-0">Catálogos</h1>
+            <div class="text-muted small">Cultivos, tipos de evento y tarea, insumos y maquinaria (sólo lectura)</div>
+        </div>
+    </div>
+
+    <Pendiente Titulo="Alta y edición de catálogos">
+        Los catálogos base los administra el Administrador General. La edición de catálogos propios por empresa
+        y el tarifario de precios quedan pendientes (Sección 8 A.2).
+    </Pendiente>
+
+    @if (Cargando)
+    {
+        <Spinner />
+    }
+    else
+    {
+        <div class="row g-4 mt-1">
+            @foreach (var (tipo, titulo) in _tipos)
+            {
+                <div class="col-lg-6">
+                    <div class="card h-100">
+                        <div class="card-header"><strong>@titulo</strong> <span class="text-muted small">(@L.Catalogo(tipo).Count)</span></div>
+                        <table class="table table-sm mb-0">
+                            <tbody>
+                                @foreach (var i in L.Catalogo(tipo))
+                                {
+                                    <tr>
+                                        <td>@i.Nombre</td>
+                                        <td class="text-muted small">@i.Categoria</td>
+                                        <td class="num small">@(i.CostoReferencia is { } c ? $"US$ {c:N2}/{i.UnidadMedida}" : i.UnidadMedida)</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            }
+        </div>
+    }
+</RoleGate>
+
+@code {
+    private readonly (string, string)[] _tipos =
+    [
+        (Catalogos.Cultivos, "Cultivos"), (Catalogos.TiposEvento, "Tipos de evento"), (Catalogos.TiposTarea, "Tipos de tarea"),
+        (Catalogos.Insumos, "Insumos"), (Catalogos.Maquinaria, "Maquinaria")
+    ];
+}

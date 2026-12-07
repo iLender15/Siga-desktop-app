@@ -1,0 +1,18 @@
+@inject SessionState Sesion
+@* Restringe el contenido a ciertos roles. La API vuelve a validar los permisos (RF-03). *@
+@if (Sesion.TieneRol(Roles))
+{
+    @ChildContent
+}
+else if (MostrarDenegado)
+{
+    <div class="alert alert-warning mt-3">
+        <strong>Acceso restringido.</strong> Su rol no tiene permisos para ver esta sección.
+    </div>
+}
+
+@code {
+    [Parameter] public Rol[] Roles { get; set; } = [];
+    [Parameter] public bool MostrarDenegado { get; set; } = true;
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+}

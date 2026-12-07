@@ -1,23 +1,95 @@
 ﻿@inherits LayoutComponentBase
+@implements IDisposable
+@inject SessionState Sesion
+@inject ISigaApi Api
+@inject Lookup L
+@inject NavigationManager Nav
 
-<div class="page">
-    <div class="sidebar">
-        <NavMenu />
-    </div>
-
-    <main>
-        <div class="top-row px-4">
-            <a href="https://learn.microsoft.com/aspnet/core/" target="_blank">About</a>
+@if (!_listo)
+{
+    <div class="d-flex vh-100 align-items-center justify-content-center"><Spinner Texto="Iniciando SIGA…" /></div>
+}
+else if (Sesion.Autenticado)
+{
+    <div class="page">
+        <div class="sidebar">
+            <NavMenu />
         </div>
 
-        <article class="content px-4">
-            @Body
-        </article>
-    </main>
-</div>
+        <main>
+            <div class="top-row px-4 gap-3">
+                @if (Sesion.EsSuperAdmin)
+                {
+                    <div class="d-flex align-items-center gap-2 me-auto">
+                        <label class="small text-muted text-nowrap" for="empresaActiva">Empresa:</label>
+                        <select id="empresaActiva" class="form-select form-select-sm" value="@Sesion.IdEmpresaActiva" @onchange="CambiarEmpresa">
+                            <option value="">— Todas (vista global) —</option>
+                            @foreach (var e in _empresas)
+                            {
+                                <option value="@e.IdEmpresa">@e.RazonSocial</option>
+                            }
+                        </select>
+                    </div>
+                }
+                <div class="text-end small lh-sm">
+                    <div class="fw-semibold">@Sesion.Usuario!.NombreCompleto</div>
+                    <div class="text-muted">@string.Join(" · ", Sesion.Usuario.Roles.Select(r => r.Texto()))</div>
+                </div>
+                <button class="btn btn-sm btn-outline-secondary" @onclick="Salir">Salir</button>
+            </div>
+
+            <article class="content px-4 pb-5">
+                @Body
+            </article>
+        </main>
+    </div>
+}
 
 <div id="blazor-error-ui" data-nosnippet>
-    An unhandled error has occurred.
-    <a href="." class="reload">Reload</a>
+    Ocurrió un error inesperado.
+    <a href="." class="reload">Recargar</a>
     <span class="dismiss">🗙</span>
 </div>
+
+@code {
+    private bool _listo;
+    private List<Empresa> _empresas = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        Sesion.Cambio += AlCambiarSesion;
+        await Sesion.RestaurarAsync();
+        if (!Sesion.Autenticado)
+        {
+            Nav.NavigateTo("/login?volver=" + Uri.EscapeDataString(Nav.ToBaseRelativePath(Nav.Uri)));
+            return;
+        }
+        if (Sesion.EsSuperAdmin)
+        {
+            try { _empresas = await Api.ListarAsync<Empresa>(); } catch (ApiException) { }
+        }
+        _listo = true;
+    }
+
+    private async Task CambiarEmpresa(ChangeEventArgs e)
+    {
+        await Sesion.SeleccionarEmpresaAsync(Guid.TryParse(e.Value?.ToString(), out var id) ? id : null);
+        L.Invalidar();
+        Nav.NavigateTo("/", forceLoad: false);
+        Nav.Refresh();
+    }
+
+    private async Task Salir()
+    {
+        await Api.LogoutAsync();
+        await Sesion.CerrarAsync();
+    }
+
+    private void AlCambiarSesion()
+    {
+        if (!Sesion.Autenticado) InvokeAsync(() => Nav.NavigateTo("/login"));
+        else InvokeAsync(StateHasChanged);
+    }
+
+    public void Dispose() => Sesion.Cambio -= AlCambiarSesion;
+}

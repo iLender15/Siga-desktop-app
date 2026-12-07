@@ -1,0 +1,64 @@
+@inject ISigaApi Api
+
+<Modal Visible="Visible" VisibleChanged="VisibleChanged" Titulo="@(EsNuevo ? "Nuevo establecimiento" : "Editar establecimiento")">
+        <ChildContent>
+    <EditForm Model="Modelo" OnValidSubmit="Guardar" id="formEst">
+        <DataAnnotationsValidator />
+        <div class="mb-3">
+            <label class="form-label">Nombre *</label>
+            <InputText class="form-control" @bind-Value="Modelo.Nombre" />
+            <ValidationMessage For="() => Modelo.Nombre" />
+        </div>
+        <div class="mb-3">
+            <label class="form-label">Ubicación / dirección</label>
+            <InputText class="form-control" @bind-Value="Modelo.UbicacionDescripcion" />
+        </div>
+        <div class="row">
+            <div class="col-md-4 mb-3">
+                <label class="form-label">Superficie total (ha) *</label>
+                <InputNumber class="form-control" @bind-Value="Modelo.SuperficieTotalHa" />
+                <ValidationMessage For="() => Modelo.SuperficieTotalHa" />
+            </div>
+            <div class="col-md-4 mb-3">
+                <label class="form-label">Latitud</label>
+                <InputNumber class="form-control" @bind-Value="Modelo.Latitud" step="0.0001" />
+            </div>
+            <div class="col-md-4 mb-3">
+                <label class="form-label">Longitud</label>
+                <InputNumber class="form-control" @bind-Value="Modelo.Longitud" step="0.0001" />
+            </div>
+        </div>
+        <div class="form-text">Los responsables se asignan desde la ficha del establecimiento.</div>
+        <Alertas Error="@_error" />
+    </EditForm>
+        </ChildContent>
+    <Pie>
+        <button class="btn btn-secondary" @onclick="() => VisibleChanged.InvokeAsync(false)">Cancelar</button>
+        <button class="btn btn-primary" type="submit" form="formEst" disabled="@_guardando">Guardar</button>
+    </Pie>
+</Modal>
+
+@code {
+    [Parameter] public bool Visible { get; set; }
+    [Parameter] public EventCallback<bool> VisibleChanged { get; set; }
+    [Parameter, EditorRequired] public Establecimiento Modelo { get; set; } = new();
+    [Parameter] public bool EsNuevo { get; set; }
+    [Parameter] public EventCallback<Establecimiento> Guardado { get; set; }
+
+    private string? _error;
+    private bool _guardando;
+
+    private async Task Guardar()
+    {
+        _guardando = true;
+        _error = null;
+        try
+        {
+            var r = EsNuevo ? await Api.CrearAsync(Modelo) : await Api.ActualizarAsync(Modelo);
+            await VisibleChanged.InvokeAsync(false);
+            await Guardado.InvokeAsync(r);
+        }
+        catch (ApiException ex) { _error = ex.Message; }
+        finally { _guardando = false; }
+    }
+}

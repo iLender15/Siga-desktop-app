@@ -1,0 +1,312 @@
+@page "/establecimientos/{Id:guid}"
+@inherits SigaPage
+
+<PageTitle>@(_est?.Nombre ?? "Establecimiento") · SIGA</PageTitle>
+
+<div class="migas"><a href="establecimientos">Establecimientos</a> /</div>
+
+<Alertas Error="@Error" Exito="@Exito" />
+
+@if (Cargando)
+{
+    <Spinner />
+}
+else if (_est is not null)
+{
+    <div class="encabezado">
+        <div>
+            <h1 class="mb-0">@_est.Nombre <Badge Valor="_est.Estado" /></h1>
+            <div class="text-muted">@_est.UbicacionDescripcion · @_est.SuperficieTotalHa.ToString("N0") ha</div>
+        </div>
+        @if (PuedeGestionarEstructura && _est.Estado == EstadoRegistro.Activo)
+        {
+            <div class="d-flex gap-2">
+                <button class="btn btn-outline-secondary" @onclick="EditarEst">Editar</button>
+                <button class="btn btn-outline-danger" @onclick="() => _confirmarBajaEst = true">Desactivar</button>
+            </div>
+        }
+    </div>
+
+    <div class="row g-4">
+        <div class="col-xl-8">
+            <div class="card mb-4">
+                <div class="card-header d-flex justify-content-between align-items-center">
+                    <strong>Potreros</strong>
+                    <div class="d-flex gap-3 align-items-center">
+                        <div class="form-check form-switch mb-0 small">
+                            <input class="form-check-input" type="checkbox" id="potInact" @bind="_verInactivos" />
+                            <label class="form-check-label" for="potInact">Ver inactivos</label>
+                        </div>
+                        @if (PuedeGestionarEstructura && _est.Estado == EstadoRegistro.Activo)
+                        {
+                            <button class="btn btn-sm btn-primary" @onclick="NuevoPotrero">+ Potrero</button>
+                        }
+                    </div>
+                </div>
+                <table class="table table-hover mb-0 align-middle">
+                    <thead><tr><th>Código</th><th class="num">Superficie (ha)</th><th>Situación actual</th><th class="num">Campañas</th><th>Estado</th><th></th></tr></thead>
+                    <tbody>
+                        @foreach (var p in _potreros.Where(p => _verInactivos || p.Estado == EstadoRegistro.Activo).OrderBy(p => p.NombreCodigo))
+                        {
+                            var camps = _campanas.Where(c => c.IdPotrero == p.IdPotrero).ToList();
+                            var actual = camps.FirstOrDefault(c => c.EstadoCampana == EstadoCampana.EnCurso);
+                            <tr>
+                                <td><a href="potreros/@p.IdPotrero">@p.NombreCodigo</a></td>
+                                <td class="num">@p.SuperficieHa.ToString("N1")</td>
+                                <td>
+                                    @if (actual is not null)
+                                    {
+                                        <span>@L.Cultivo(actual.IdCultivo) — <a href="campanas/@actual.IdCampana">@actual.NombreCampana</a></span>
+                                    }
+                                    else
+                                    {
+                                        <span class="text-muted fst-italic">Sin cultivo activo / En descanso</span>
+                                    }
+                                </td>
+                                <td class="num">@camps.Count</td>
+                                <td><Badge Valor="p.Estado" /></td>
+                                <td class="text-end text-nowrap">
+                                    @if (PuedeGestionarEstructura && p.Estado == EstadoRegistro.Activo)
+                                    {
+                                        <button class="btn btn-sm btn-outline-secondary" @onclick="() => EditarPotrero(p)">Editar</button>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+
+            <div class="mapa-pendiente">Mapa de polígonos de potreros (GeoJSON) — pendiente de integración con Leaflet / importación KML</div>
+        </div>
+
+        <div class="col-xl-4">
+            <div class="card mb-4">
+                <div class="card-header d-flex justify-content-between align-items-center">
+                    <strong>Responsables</strong>
+                    @if (PuedeGestionarEstructura && _est.Estado == EstadoRegistro.Activo)
+                    {
+                        <button class="btn btn-sm btn-outline-primary" @onclick="NuevoResponsable">Asignar</button>
+                    }
+                </div>
+                <ul class="list-group list-group-flush">
+                    @foreach (var r in _responsables.Where(r => r.Estado == EstadoRegistro.Activo))
+                    {
+                        <li class="list-group-item d-flex justify-content-between align-items-start">
+                            <div>
+                                <div>@L.Usuario(r.IdUsuario)</div>
+                                <div class="small text-muted">@r.RolAsignado · desde @Fecha(r.FechaDesde)</div>
+                            </div>
+                            @if (PuedeGestionarEstructura)
+                            {
+                                <button class="btn btn-sm btn-link text-danger p-0" @onclick="() => QuitarResponsable(r)">Quitar</button>
+                            }
+                        </li>
+                    }
+                    @if (!_responsables.Any(r => r.Estado == EstadoRegistro.Activo))
+                    {
+                        <li class="list-group-item text-muted">Sin responsables asignados.</li>
+                    }
+                </ul>
+            </div>
+
+            <div class="card">
+                <div class="card-header"><strong>Datos</strong></div>
+                <div class="card-body small">
+                    <dl class="row mb-0">
+                        <dt class="col-6">Superficie total</dt><dd class="col-6">@_est.SuperficieTotalHa.ToString("N1") ha</dd>
+                        <dt class="col-6">Delimitada en potreros</dt><dd class="col-6">@_potreros.Where(p => p.Estado == EstadoRegistro.Activo).Sum(p => p.SuperficieHa).ToString("N1") ha</dd>
+                        <dt class="col-6">Centroide</dt><dd class="col-6">@(_est.Latitud is null ? "—" : $"{_est.Latitud:F4}, {_est.Longitud:F4}")</dd>
+                    </dl>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <EstablecimientoForm @bind-Visible="_editarEst" Modelo="_formEst" Guardado="_ => RecargarTodo()" />
+
+    <Modal @bind-Visible="_mostrarPotrero" Titulo="@(_potreroNuevo ? "Nuevo potrero" : "Editar potrero")">
+        <ChildContent>
+        <EditForm Model="_formPotrero" OnValidSubmit="GuardarPotrero" id="formPotrero">
+            <DataAnnotationsValidator />
+            <div class="row">
+                <div class="col-md-7 mb-3">
+                    <label class="form-label">Código / nombre *</label>
+                    <InputText class="form-control" @bind-Value="_formPotrero.NombreCodigo" />
+                    <ValidationMessage For="() => _formPotrero.NombreCodigo" />
+                </div>
+                <div class="col-md-5 mb-3">
+                    <label class="form-label">Superficie (ha) *</label>
+                    <InputNumber class="form-control" @bind-Value="_formPotrero.SuperficieHa" />
+                    <ValidationMessage For="() => _formPotrero.SuperficieHa" />
+                </div>
+            </div>
+            <div class="mb-2">
+                <label class="form-label">Límites (GeoJSON)</label>
+                <InputTextArea class="form-control font-monospace small" rows="4" @bind-Value="_formPotrero.PoligonoLimites"
+                               placeholder='{"type":"Polygon","coordinates":[...]}' />
+                <div class="form-text">Dibujo sobre mapa e importación KML/Shapefile: pendientes.</div>
+            </div>
+        </EditForm>
+        </ChildContent>
+        <Pie>
+            @if (!_potreroNuevo)
+            {
+                <button class="btn btn-outline-danger me-auto" @onclick="DesactivarPotrero" disabled="@Guardando">Desactivar potrero</button>
+            }
+            <button class="btn btn-secondary" @onclick="() => _mostrarPotrero = false">Cancelar</button>
+            <button class="btn btn-primary" type="submit" form="formPotrero" disabled="@Guardando">Guardar</button>
+        </Pie>
+    </Modal>
+
+    <Modal @bind-Visible="_mostrarResp" Titulo="Asignar responsable">
+        <ChildContent>
+        <div class="mb-3">
+            <label class="form-label">Usuario</label>
+            <select class="form-select" @bind="_formResp.IdUsuario">
+                <option value="@Guid.Empty">Seleccione…</option>
+                @foreach (var u in L.Usuarios.Values.Where(u => u.Estado == EstadoRegistro.Activo && !u.EsExterno).OrderBy(u => u.NombreCompleto))
+                {
+                    <option value="@u.IdUsuario">@u.NombreCompleto</option>
+                }
+            </select>
+        </div>
+        <div class="mb-3">
+            <label class="form-label">Rol en el establecimiento</label>
+            <input class="form-control" @bind="_formResp.RolAsignado" placeholder="Ej. Ingeniero responsable, Capataz" />
+        </div>
+        <div class="mb-3">
+            <label class="form-label">Desde</label>
+            <input type="date" class="form-control" @bind="_formResp.FechaDesde" />
+        </div>
+        </ChildContent>
+        <Pie>
+            <button class="btn btn-secondary" @onclick="() => _mostrarResp = false">Cancelar</button>
+            <button class="btn btn-primary" @onclick="GuardarResponsable"
+                    disabled="@(Guardando || _formResp.IdUsuario == Guid.Empty || string.IsNullOrWhiteSpace(_formResp.RolAsignado))">Asignar</button>
+        </Pie>
+    </Modal>
+
+    <Modal @bind-Visible="_confirmarBajaEst" Titulo="Desactivar establecimiento">
+        <ChildContent>
+        <p>Se desactivará <strong>@_est.Nombre</strong>. Sus potreros, campañas, eventos y tareas se conservan íntegros para consulta histórica.</p>
+        </ChildContent>
+        <Pie>
+            <button class="btn btn-secondary" @onclick="() => _confirmarBajaEst = false">Cancelar</button>
+            <button class="btn btn-danger" @onclick="DesactivarEst" disabled="@Guardando">Desactivar</button>
+        </Pie>
+    </Modal>
+}
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+
+    private Establecimiento? _est;
+    private List<Potrero> _potreros = [];
+    private List<Campana> _campanas = [];
+    private List<ResponsableEstablecimiento> _responsables = [];
+    private bool _verInactivos, _editarEst, _mostrarPotrero, _potreroNuevo, _mostrarResp, _confirmarBajaEst;
+    private Establecimiento _formEst = new();
+    private Potrero _formPotrero = new();
+    private ResponsableEstablecimiento _formResp = new();
+
+    protected override async Task CargarAsync()
+    {
+        _est = await Api.ObtenerAsync<Establecimiento>(Id);
+        var pot = Api.ListarAsync<Potrero>(("IdEstablecimiento", Id));
+        var resp = Api.ListarAsync<ResponsableEstablecimiento>(("IdEstablecimiento", Id));
+        await Task.WhenAll(pot, resp);
+        _potreros = pot.Result;
+        _responsables = resp.Result;
+        var ids = _potreros.Select(p => p.IdPotrero).ToHashSet();
+        _campanas = L.Campanas.Values.Where(c => ids.Contains(c.IdPotrero) && c.Estado == EstadoRegistro.Activo).ToList();
+    }
+
+    private async Task RecargarTodo()
+    {
+        L.Invalidar();
+        await L.CargarAsync();
+        await RecargarAsync();
+    }
+
+    private void EditarEst()
+    {
+        _formEst = Copia(_est!);
+        _editarEst = true;
+    }
+
+    private async Task DesactivarEst()
+    {
+        if (await GuardarAsync(() => Api.DesactivarAsync<Establecimiento>(Id), "Establecimiento desactivado."))
+        {
+            _confirmarBajaEst = false;
+            await RecargarTodo();
+        }
+    }
+
+    private void NuevoPotrero()
+    {
+        _formPotrero = new Potrero { IdEstablecimiento = Id };
+        _potreroNuevo = true;
+        _mostrarPotrero = true;
+    }
+
+    private void EditarPotrero(Potrero p)
+    {
+        _formPotrero = new Potrero
+        {
+            IdPotrero = p.IdPotrero, IdEstablecimiento = p.IdEstablecimiento, NombreCodigo = p.NombreCodigo,
+            SuperficieHa = p.SuperficieHa, PoligonoLimites = p.PoligonoLimites, Estado = p.Estado
+        };
+        _potreroNuevo = false;
+        _mostrarPotrero = true;
+    }
+
+    private async Task GuardarPotrero()
+    {
+        if (await GuardarAsync(() => _potreroNuevo ? Api.CrearAsync(_formPotrero) : Api.ActualizarAsync(_formPotrero), "Potrero guardado."))
+        {
+            _mostrarPotrero = false;
+            await RecargarTodo();
+        }
+    }
+
+    private async Task DesactivarPotrero()
+    {
+        if (await GuardarAsync(() => Api.DesactivarAsync<Potrero>(_formPotrero.IdPotrero), "Potrero desactivado. Su historial se conserva."))
+        {
+            _mostrarPotrero = false;
+            await RecargarTodo();
+        }
+    }
+
+    private void NuevoResponsable()
+    {
+        _formResp = new ResponsableEstablecimiento { IdEstablecimiento = Id };
+        _mostrarResp = true;
+    }
+
+    private async Task GuardarResponsable()
+    {
+        if (await GuardarAsync(() => Api.CrearAsync(_formResp), "Responsable asignado."))
+        {
+            _mostrarResp = false;
+            await RecargarAsync();
+        }
+    }
+
+    private async Task QuitarResponsable(ResponsableEstablecimiento r)
+    {
+        r.FechaHasta = DateOnly.FromDateTime(DateTime.Today);
+        r.Estado = EstadoRegistro.Inactivo;
+        if (await GuardarAsync(() => Api.ActualizarAsync(r), "Responsable desasignado."))
+            await RecargarAsync();
+    }
+
+    private static Establecimiento Copia(Establecimiento e) => new()
+    {
+        IdEstablecimiento = e.IdEstablecimiento, IdEmpresa = e.IdEmpresa, Nombre = e.Nombre, UbicacionDescripcion = e.UbicacionDescripcion,
+        Latitud = e.Latitud, Longitud = e.Longitud, SuperficieTotalHa = e.SuperficieTotalHa, Estado = e.Estado,
+        IdRegistroSustituto = e.IdRegistroSustituto
+    };
+}

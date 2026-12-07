@@ -1,0 +1,15 @@
+@if (!string.IsNullOrEmpty(Error))
+{
+    <div class="alert alert-danger d-flex justify-content-between align-items-start py-2" role="alert">
+        <span>@Error</span>
+    </div>
+}
+@if (!string.IsNullOrEmpty(Exito))
+{
+    <div class="alert alert-success py-2" role="status">@Exito</div>
+}
+
+@code {
+    [Parameter] public string? Error { get; set; }
+    [Parameter] public string? Exito { get; set; }
+}

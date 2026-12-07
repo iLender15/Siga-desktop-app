@@ -1,0 +1,165 @@
+@page "/tareas/nueva"
+@inherits SigaPage
+
+<PageTitle>Nueva tarea · SIGA</PageTitle>
+
+<div class="migas"><a href="tareas">Tareas</a> /</div>
+<h1>Nueva tarea de intervención</h1>
+
+<Alertas Error="@Error" />
+
+<RoleGate Roles="[Rol.AdministradorGeneral, Rol.AdministradorEmpresa, Rol.IngenieroAgronomo]">
+    @if (Cargando)
+    {
+        <Spinner />
+    }
+    else
+    {
+        <EditForm Model="_t" OnValidSubmit="Crear" class="row g-4">
+            <DataAnnotationsValidator />
+            <div class="col-lg-7">
+                <div class="card">
+                    <div class="card-body">
+                        <div class="mb-3">
+                            <label class="form-label">Campaña *</label>
+                            <select class="form-select" value="@_t.IdCampana" @onchange="CambiarCampana">
+                                <option value="@Guid.Empty">Seleccione…</option>
+                                @foreach (var c in _campanas)
+                                {
+                                    <option value="@c.IdCampana">@c.NombreCampana — @L.Potrero(c.IdPotrero) (@L.EstablecimientoDePotrero(c.IdPotrero))</option>
+                                }
+                            </select>
+                        </div>
+                        <div class="row">
+                            <div class="col-md-6 mb-3">
+                                <label class="form-label">Tipo de tarea *</label>
+                                <InputSelect class="form-select" @bind-Value="_t.IdTipoTarea">
+                                    <option value="">Seleccione…</option>
+                                    @foreach (var t in L.Catalogo(Catalogos.TiposTarea))
+                                    {
+                                        <option value="@t.Id">@t.Nombre</option>
+                                    }
+                                </InputSelect>
+                                <ValidationMessage For="() => _t.IdTipoTarea" />
+                            </div>
+                            <div class="col-md-6 mb-3">
+                                <label class="form-label">Fecha programada</label>
+                                <InputDate class="form-control" @bind-Value="_t.FechaProgramada" />
+                            </div>
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label">Instrucciones / receta agronómica</label>
+                            <InputTextArea class="form-control" rows="4" @bind-Value="_t.Instrucciones"
+                                           placeholder="Producto, dosis por ha, condiciones de aplicación…" />
+                        </div>
+
+                        <label class="form-label">Asignar a</label>
+                        <div class="mb-2">
+                            <div class="form-check form-check-inline">
+                                <input class="form-check-input" type="radio" name="tipoEjec" id="interno" checked="@(!_t.EsContratista)" @onchange="() => { _t.EsContratista = false; _t.IdUsuarioEjecutor = null; }" />
+                                <label class="form-check-label" for="interno">Operario interno</label>
+                            </div>
+                            <div class="form-check form-check-inline">
+                                <input class="form-check-input" type="radio" name="tipoEjec" id="contr" checked="@_t.EsContratista" @onchange="() => { _t.EsContratista = true; _t.IdUsuarioEjecutor = null; }" />
+                                <label class="form-check-label" for="contr">Contratista externo</label>
+                            </div>
+                        </div>
+                        <select class="form-select" @bind="_ejecutor">
+                            <option value="@Guid.Empty">Sin asignar</option>
+                            @foreach (var u in Ejecutores)
+                            {
+                                <option value="@u.IdUsuario">@u.NombreCompleto</option>
+                            }
+                        </select>
+                        <div class="form-text">La asignación a varios operarios (RF-15) está pendiente; hoy se asigna un responsable.</div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-lg-5">
+                <div class="card">
+                    <div class="card-header"><strong>Eventos que origina esta tarea</strong> <span class="small text-muted">(opcional)</span></div>
+                    <div class="list-group list-group-flush">
+                        @foreach (var e in _eventos)
+                        {
+                            <label class="list-group-item d-flex gap-2">
+                                <input class="form-check-input flex-shrink-0" type="checkbox" checked="@_eventosSel.Contains(e.IdEvento)"
+                                       @onchange="ev => Alternar(e.IdEvento, (bool)ev.Value!)" />
+                                <span>
+                                    @L.TipoEvento(e.IdTipoEvento)@(e.SubtipoAgente is null ? "" : ": " + e.SubtipoAgente)
+                                    <span class="d-block small text-muted">@Fecha(e.FechaHoraOcurrencia) · <Badge Valor="e.EstadoResolucion" /></span>
+                                </span>
+                            </label>
+                        }
+                        @if (_t.IdCampana == Guid.Empty)
+                        {
+                            <div class="list-group-item text-muted small">Seleccione una campaña.</div>
+                        }
+                        else if (_eventos.Count == 0)
+                        {
+                            <div class="list-group-item text-muted small">La campaña no tiene eventos. La tarea quedará como programada (ej. siembra, cosecha).</div>
+                        }
+                    </div>
+                </div>
+                <div class="d-flex gap-2 mt-3">
+                    <button type="submit" class="btn btn-primary" disabled="@(Guardando || _t.IdCampana == Guid.Empty)">Crear tarea</button>
+                    <a class="btn btn-secondary" href="tareas">Cancelar</a>
+                </div>
+            </div>
+        </EditForm>
+    }
+</RoleGate>
+
+@code {
+    [SupplyParameterFromQuery(Name = "campana")] public Guid? CampanaQuery { get; set; }
+    [SupplyParameterFromQuery(Name = "evento")] public Guid? EventoQuery { get; set; }
+
+    private Tarea _t = new();
+    private Guid _ejecutor;
+    private List<Campana> _campanas = [];
+    private List<Evento> _eventos = [];
+    private readonly HashSet<Guid> _eventosSel = [];
+
+    private IEnumerable<Usuario> Ejecutores => L.Usuarios.Values
+        .Where(u => u.Estado == EstadoRegistro.Activo)
+        .Where(u => _t.EsContratista ? u.Roles.Contains(Rol.Contratista) : u.Roles.Contains(Rol.OperarioCampo))
+        .OrderBy(u => u.NombreCompleto);
+
+    protected override async Task CargarAsync()
+    {
+        _campanas = L.Campanas.Values
+            .Where(c => c.Estado == EstadoRegistro.Activo && c.EstadoCampana is EstadoCampana.EnCurso or EstadoCampana.Planificada)
+            .OrderBy(c => c.NombreCampana).ToList();
+        if (CampanaQuery is { } c) await SeleccionarCampana(c);
+        if (EventoQuery is { } e) _eventosSel.Add(e);
+    }
+
+    private Task CambiarCampana(ChangeEventArgs e) =>
+        SeleccionarCampana(Guid.TryParse(e.Value?.ToString(), out var id) ? id : Guid.Empty);
+
+    private async Task SeleccionarCampana(Guid id)
+    {
+        _t.IdCampana = id;
+        _t.IdPotrero = L.Campanas.GetValueOrDefault(id)?.IdPotrero ?? Guid.Empty;
+        _eventosSel.Clear();
+        _eventos = id == Guid.Empty ? [] :
+            (await Api.ListarAsync<Evento>(("IdCampana", id), ("Estado", EstadoRegistro.Activo)))
+            .Where(e => e.EstadoResolucion != EstadoResolucion.Resuelto)
+            .OrderByDescending(e => e.FechaHoraOcurrencia).ToList();
+    }
+
+    private void Alternar(Guid id, bool marcado)
+    {
+        if (marcado) _eventosSel.Add(id);
+        else _eventosSel.Remove(id);
+    }
+
+    private async Task Crear()
+    {
+        _t.IdUsuarioCreador = Sesion.Usuario!.IdUsuario;
+        _t.IdUsuarioEjecutor = _ejecutor == Guid.Empty ? null : _ejecutor;
+        Tarea? creada = null;
+        if (await GuardarAsync(async () => creada = await Api.CrearTareaAsync(new CrearTareaRequest { Tarea = _t, IdEventosOrigen = [.. _eventosSel] }), "Tarea creada."))
+            Nav.NavigateTo($"tareas/{creada!.IdTarea}");
+    }
+}

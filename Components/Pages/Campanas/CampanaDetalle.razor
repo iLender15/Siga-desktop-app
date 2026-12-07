@@ -1,0 +1,184 @@
+@page "/campanas/{Id:guid}"
+@inherits SigaPage
+
+<PageTitle>@(_c?.NombreCampana ?? "Campaña") · SIGA</PageTitle>
+
+<Alertas Error="@Error" Exito="@Exito" />
+
+@if (Cargando)
+{
+    <Spinner />
+}
+else if (_c is not null)
+{
+    <div class="migas">
+        <a href="campanas">Campañas</a> /
+        <a href="establecimientos/@L.Potreros.GetValueOrDefault(_c.IdPotrero)?.IdEstablecimiento">@L.EstablecimientoDePotrero(_c.IdPotrero)</a> /
+        <a href="potreros/@_c.IdPotrero">@L.Potrero(_c.IdPotrero)</a> /
+    </div>
+    <div class="encabezado">
+        <div>
+            <h1 class="mb-0">@_c.NombreCampana <Badge Valor="_c.EstadoCampana" /></h1>
+            <div class="text-muted">@L.Cultivo(_c.IdCultivo) · @Fecha(_c.FechaInicio) → @(_c.FechaFin is null ? "en curso" : Fecha(_c.FechaFin))</div>
+        </div>
+        <div class="d-flex gap-2 no-print">
+            @if (PuedeGestionarAgronomia)
+            {
+                @if (_c.EstadoCampana == EstadoCampana.Planificada)
+                {
+                    <button class="btn btn-success" @onclick="() => Cambiar(EstadoCampana.EnCurso)" disabled="@Guardando">Iniciar campaña</button>
+                }
+                @if (_c.EstadoCampana == EstadoCampana.EnCurso)
+                {
+                    <a class="btn btn-primary" href="tareas/nueva?campana=@_c.IdCampana">+ Tarea</a>
+                    <button class="btn btn-outline-success" @onclick="() => Cambiar(EstadoCampana.Finalizada)" disabled="@Guardando">Finalizar</button>
+                }
+                @if (_c.EstadoCampana is EstadoCampana.Planificada or EstadoCampana.EnCurso)
+                {
+                    <button class="btn btn-outline-secondary" @onclick="Editar">Editar</button>
+                    <button class="btn btn-outline-danger" @onclick="() => Cambiar(EstadoCampana.Cancelada)" disabled="@Guardando">Cancelar campaña</button>
+                }
+            }
+            <button class="btn btn-outline-secondary" onclick="window.print()">Imprimir</button>
+        </div>
+    </div>
+
+    <div class="row g-3 mb-4">
+        <div class="col-sm-6 col-xl-3"><Kpi Titulo="Eventos" Valor="@_eventos.Count.ToString()" Subtitulo="@($"{_eventos.Count(e => e.EstadoResolucion is not EstadoResolucion.Resuelto)} sin resolver")" /></div>
+        <div class="col-sm-6 col-xl-3"><Kpi Titulo="Tareas" Valor="@_tareas.Count.ToString()" Subtitulo="@($"{_tareas.Count(t => t.EstadoTarea == EstadoTarea.Realizada)} realizadas")" /></div>
+        <div class="col-sm-6 col-xl-3"><Kpi Titulo="Costo acumulado" Valor="@Dinero(_costos?.Total ?? 0)" /></div>
+        <div class="col-sm-6 col-xl-3"><Kpi Titulo="Costo por hectárea" Valor="@Dinero(_costos is { SuperficieHa: > 0 } ? _costos.Total / (decimal)_costos.SuperficieHa : 0)" Subtitulo="@($"{_costos?.SuperficieHa:N0} ha")" /></div>
+    </div>
+
+    <ul class="nav nav-tabs mb-3 no-print">
+        @foreach (var t in new[] { "Cronología", "Eventos", "Tareas", "Costos" })
+        {
+            <li class="nav-item"><button class="nav-link @(_tab == t ? "active" : "")" @onclick="() => _tab = t">@t</button></li>
+        }
+    </ul>
+
+    @switch (_tab)
+    {
+        case "Cronología":
+            <ul class="cronologia">
+                @foreach (var i in _cronologia)
+                {
+                    <li class="t-@i.Tipo">
+                        <div class="small text-muted">@Fecha(i.Fecha) · @i.Tipo.Texto() @(i.IdUsuario is null ? "" : "· " + L.Usuario(i.IdUsuario))</div>
+                        <div>
+                            @if (i.Tipo == TipoItemCronologia.Evento)
+                            {
+                                <a href="eventos/@i.IdReferencia">@i.Titulo</a>
+                            }
+                            else if (i.Tipo is TipoItemCronologia.Tarea or TipoItemCronologia.Evaluacion)
+                            {
+                                <a href="tareas/@i.IdReferencia">@i.Titulo</a>
+                            }
+                            else
+                            {
+                                @i.Titulo
+                            }
+                        </div>
+                        @if (!string.IsNullOrEmpty(i.Detalle))
+                        {
+                            <div class="small">@i.Detalle</div>
+                        }
+                    </li>
+                }
+            </ul>
+            break;
+
+        case "Eventos":
+            <div class="card">
+                <table class="table table-hover mb-0 align-middle">
+                    <thead><tr><th>Fecha</th><th>Tipo</th><th>Agente</th><th>Severidad</th><th>Registró</th><th>Resolución</th></tr></thead>
+                    <tbody>
+                        @foreach (var e in _eventos.OrderByDescending(e => e.FechaHoraOcurrencia))
+                        {
+                            <tr class="fila-clic" @onclick='() => Nav.NavigateTo($"eventos/{e.IdEvento}")'>
+                                <td>@Fecha(e.FechaHoraOcurrencia)</td>
+                                <td>@L.TipoEvento(e.IdTipoEvento)</td>
+                                <td>@e.SubtipoAgente</td>
+                                <td><Badge Valor="e.Severidad" /></td>
+                                <td>@L.Usuario(e.IdUsuarioRegistro)</td>
+                                <td><Badge Valor="e.EstadoResolucion" /></td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+            <div class="small text-muted mt-2">Los eventos se registran desde la aplicación móvil.</div>
+            break;
+
+        case "Tareas":
+            <div class="card">
+                <table class="table table-hover mb-0 align-middle">
+                    <thead><tr><th>Tipo</th><th>Programada</th><th>Realizada</th><th>Ejecutor</th><th class="num">Costo</th><th>Estado</th></tr></thead>
+                    <tbody>
+                        @foreach (var t in _tareas.OrderBy(t => t.FechaHoraRealizacion ?? DateTimeOffset.MaxValue))
+                        {
+                            <tr class="fila-clic" @onclick='() => Nav.NavigateTo($"tareas/{t.IdTarea}")'>
+                                <td>@L.TipoTarea(t.IdTipoTarea)</td>
+                                <td>@Fecha(t.FechaProgramada)</td>
+                                <td>@Fecha(t.FechaHoraRealizacion)</td>
+                                <td>@L.Usuario(t.IdUsuarioEjecutor)@(t.EsContratista ? " (contr.)" : "")</td>
+                                <td class="num">@Dinero(t.CostoTotalCalculado)</td>
+                                <td><Badge Valor="t.EstadoTarea" /></td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+            break;
+
+        case "Costos":
+            <CostosCampana Reporte="_costos" />
+            break;
+    }
+
+    <CampanaForm @bind-Visible="_editar" Modelo="_form" PotreroFijo="true" Guardado="_ => RecargarAsync()" />
+}
+
+@code {
+    [Parameter] public Guid Id { get; set; }
+
+    private Campana? _c;
+    private List<Evento> _eventos = [];
+    private List<Tarea> _tareas = [];
+    private List<ItemCronologia> _cronologia = [];
+    private CostoCampanaReporte? _costos;
+    private string _tab = "Cronología";
+    private bool _editar;
+    private Campana _form = new();
+
+    protected override async Task CargarAsync()
+    {
+        _c = await Api.ObtenerAsync<Campana>(Id);
+        var ev = Api.ListarAsync<Evento>(("IdCampana", Id), ("Estado", EstadoRegistro.Activo));
+        var ta = Api.ListarAsync<Tarea>(("IdCampana", Id), ("Estado", EstadoRegistro.Activo));
+        var cr = Api.ReporteCronologicoAsync(Id);
+        var co = Api.ReporteCostosAsync(Id);
+        await Task.WhenAll(ev, ta, cr, co);
+        (_eventos, _tareas, _cronologia, _costos) = (ev.Result, ta.Result, cr.Result, co.Result);
+    }
+
+    private async Task Cambiar(EstadoCampana nuevo)
+    {
+        if (await GuardarAsync(() => Api.CambiarEstadoCampanaAsync(Id, new CambioEstadoCampanaRequest(nuevo, DateOnly.FromDateTime(DateTime.Today))),
+                $"Campaña marcada como {nuevo.Texto().ToLower()}."))
+        {
+            L.Invalidar();
+            await RecargarAsync();
+        }
+    }
+
+    private void Editar()
+    {
+        _form = new Campana
+        {
+            IdCampana = _c!.IdCampana, IdPotrero = _c.IdPotrero, IdCultivo = _c.IdCultivo, NombreCampana = _c.NombreCampana,
+            FechaInicio = _c.FechaInicio, FechaFin = _c.FechaFin, EstadoCampana = _c.EstadoCampana, Estado = _c.Estado
+        };
+        _editar = true;
+    }
+}

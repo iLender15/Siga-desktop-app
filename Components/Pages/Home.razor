@@ -1,7 +1,137 @@
 ﻿@page "/"
+@inherits SigaPage
 
-<PageTitle>Home</PageTitle>
+<PageTitle>Inicio · SIGA</PageTitle>
 
-<h1>Hello, world!</h1>
+<div class="encabezado">
+    <div>
+        <h1 class="mb-0">Hola, @Sesion.Usuario?.NombreCompleto</h1>
+        <div class="text-muted">@(Sesion.IdEmpresaActiva is null ? "Vista global de la plataforma" : "Resumen de la operación")</div>
+    </div>
+</div>
 
-Welcome to your new app.
+<Alertas Error="@Error" />
+
+@if (Cargando)
+{
+    <Spinner />
+}
+else if (_esContratista)
+{
+    <div class="row g-3 mb-4">
+        <div class="col-md-4"><Kpi Titulo="Tareas pendientes" Valor="@_tareas.Count(t => t.EstadoTarea is EstadoTarea.Pendiente or EstadoTarea.EnEjecucion).ToString()" /></div>
+        <div class="col-md-4"><Kpi Titulo="Tareas realizadas" Valor="@_tareas.Count(t => t.EstadoTarea == EstadoTarea.Realizada).ToString()" /></div>
+    </div>
+    <a class="btn btn-primary" href="tareas">Ver mis tareas</a>
+}
+else
+{
+    <div class="row g-3 mb-4">
+        <div class="col-sm-6 col-xl-3"><Kpi Titulo="Establecimientos" Valor="@L.Establecimientos.Values.Count(e => e.Estado == EstadoRegistro.Activo).ToString()"
+                                             Subtitulo="@($"{L.Establecimientos.Values.Where(e => e.Estado == EstadoRegistro.Activo).Sum(e => e.SuperficieTotalHa):N0} ha totales")" /></div>
+        <div class="col-sm-6 col-xl-3"><Kpi Titulo="Potreros" Valor="@_potrerosActivos.ToString()"
+                                             Subtitulo="@($"{_potrerosEnDescanso} sin cultivo activo")" /></div>
+        <div class="col-sm-6 col-xl-3"><Kpi Titulo="Campañas en curso" Valor="@_campanasEnCurso.Count.ToString()" /></div>
+        <div class="col-sm-6 col-xl-3"><Kpi Titulo="Eventos sin resolver" Valor="@_eventosAbiertos.Count.ToString()"
+                                             Subtitulo="@($"{_eventosAbiertos.Count(e => e.Severidad >= Severidad.Alta)} de severidad alta o crítica")" /></div>
+    </div>
+
+    <div class="row g-4">
+        <div class="col-lg-6">
+            <div class="card h-100">
+                <div class="card-header d-flex justify-content-between">
+                    <strong>Eventos sin resolver</strong>
+                    <a href="eventos" class="small">Ver todos</a>
+                </div>
+                <div class="list-group list-group-flush">
+                    @foreach (var e in _eventosAbiertos.OrderByDescending(x => x.FechaHoraOcurrencia).Take(6))
+                    {
+                        <a class="list-group-item list-group-item-action" href="eventos/@e.IdEvento">
+                            <div class="d-flex justify-content-between">
+                                <span>@L.TipoEvento(e.IdTipoEvento)@(e.SubtipoAgente is null ? "" : ": " + e.SubtipoAgente)</span>
+                                <Badge Valor="e.EstadoResolucion" />
+                            </div>
+                            <div class="small text-muted">@L.Potrero(e.IdPotrero) · @L.EstablecimientoDePotrero(e.IdPotrero) · @Fecha(e.FechaHoraOcurrencia)</div>
+                        </a>
+                    }
+                    @if (_eventosAbiertos.Count == 0)
+                    {
+                        <div class="list-group-item text-muted">No hay eventos abiertos.</div>
+                    }
+                </div>
+            </div>
+        </div>
+        <div class="col-lg-6">
+            <div class="card h-100">
+                <div class="card-header d-flex justify-content-between">
+                    <strong>Próximas tareas</strong>
+                    <a href="tareas" class="small">Ver todas</a>
+                </div>
+                <div class="list-group list-group-flush">
+                    @foreach (var t in _tareas.Where(t => t.EstadoTarea is EstadoTarea.Pendiente or EstadoTarea.EnEjecucion).OrderBy(t => t.FechaProgramada).Take(6))
+                    {
+                        <a class="list-group-item list-group-item-action" href="tareas/@t.IdTarea">
+                            <div class="d-flex justify-content-between">
+                                <span>@L.TipoTarea(t.IdTipoTarea) — @L.Potrero(t.IdPotrero)</span>
+                                <span class="small">@Fecha(t.FechaProgramada)</span>
+                            </div>
+                            <div class="small text-muted">Asignada a @L.Usuario(t.IdUsuarioEjecutor)@(t.EsContratista ? " (contratista)" : "")</div>
+                        </a>
+                    }
+                    @if (!_tareas.Any(t => t.EstadoTarea is EstadoTarea.Pendiente or EstadoTarea.EnEjecucion))
+                    {
+                        <div class="list-group-item text-muted">No hay tareas pendientes.</div>
+                    }
+                </div>
+            </div>
+        </div>
+
+        <div class="col-12">
+            <div class="card">
+                <div class="card-header"><strong>Campañas en curso</strong></div>
+                <div class="table-responsive">
+                    <table class="table table-hover mb-0">
+                        <thead><tr><th>Campaña</th><th>Potrero</th><th>Establecimiento</th><th>Cultivo</th><th>Inicio</th><th class="num">Días</th></tr></thead>
+                        <tbody>
+                            @foreach (var c in _campanasEnCurso.OrderBy(c => c.FechaInicio))
+                            {
+                                <tr class="fila-clic" @onclick='() => Nav.NavigateTo($"campanas/{c.IdCampana}")'>
+                                    <td>@c.NombreCampana</td>
+                                    <td>@L.Potrero(c.IdPotrero)</td>
+                                    <td>@L.EstablecimientoDePotrero(c.IdPotrero)</td>
+                                    <td>@L.Cultivo(c.IdCultivo)</td>
+                                    <td>@Fecha(c.FechaInicio)</td>
+                                    <td class="num">@(DateOnly.FromDateTime(DateTime.Today).DayNumber - c.FechaInicio.DayNumber)</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private bool _esContratista;
+    private List<Tarea> _tareas = [];
+    private List<Campana> _campanasEnCurso = [];
+    private List<Evento> _eventosAbiertos = [];
+    private int _potrerosActivos, _potrerosEnDescanso;
+
+    protected override async Task CargarAsync()
+    {
+        _esContratista = Sesion.Usuario!.Roles is [Rol.Contratista];
+        _tareas = await Api.ListarAsync<Tarea>(("Estado", EstadoRegistro.Activo));
+        if (_esContratista) return;
+
+        var eventos = await Api.ListarAsync<Evento>(("Estado", EstadoRegistro.Activo));
+        // Sólo eventos accionables: sin resolver y de campañas en curso.
+        _eventosAbiertos = eventos.Where(e => e.EstadoResolucion != EstadoResolucion.Resuelto
+                                              && L.Campanas.GetValueOrDefault(e.IdCampana)?.EstadoCampana == EstadoCampana.EnCurso).ToList();
+        _campanasEnCurso = L.Campanas.Values.Where(c => c.Estado == EstadoRegistro.Activo && c.EstadoCampana == EstadoCampana.EnCurso).ToList();
+        var activos = L.Potreros.Values.Where(p => p.Estado == EstadoRegistro.Activo).ToList();
+        _potrerosActivos = activos.Count;
+        _potrerosEnDescanso = activos.Count(p => !_campanasEnCurso.Any(c => c.IdPotrero == p.IdPotrero));
+    }
+}

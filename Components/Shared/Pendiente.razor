@@ -1,0 +1,14 @@
+@* Marca funcionalidades del alcance v1.0 que todavía no están implementadas en este cliente. *@
+<div class="pendiente border rounded p-3 my-2 text-muted">
+    <span class="badge text-bg-secondary me-2">En desarrollo</span>
+    <strong>@Titulo</strong>
+    @if (ChildContent is not null)
+    {
+        <div class="small mt-1">@ChildContent</div>
+    }
+</div>
+
+@code {
+    [Parameter] public string Titulo { get; set; } = "";
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+}

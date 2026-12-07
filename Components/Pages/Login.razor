@@ -1,0 +1,118 @@
+@page "/login"
+@layout LoginLayout
+@inject ISigaApi Api
+@inject SessionState Sesion
+@inject SigaApiOptions Opciones
+@inject NavigationManager Nav
+
+<PageTitle>Ingresar · SIGA</PageTitle>
+
+<div class="card shadow-lg" style="width: 100%; max-width: 420px;">
+    <div class="card-body p-4">
+        <h1 class="mb-0">SIGA</h1>
+        <p class="text-muted">Sistema Integral de Gestión Agrícola</p>
+
+        <EditForm Model="_modelo" OnValidSubmit="Ingresar" FormName="login">
+            <DataAnnotationsValidator />
+            <div class="mb-3">
+                <label class="form-label" for="email">Email</label>
+                <InputText id="email" class="form-control" @bind-Value="_modelo.Email" autocomplete="username" />
+                <ValidationMessage For="() => _modelo.Email" />
+            </div>
+            <div class="mb-3">
+                <label class="form-label" for="pass">Contraseña</label>
+                <InputText id="pass" type="password" class="form-control" @bind-Value="_modelo.Password" autocomplete="current-password" />
+                <ValidationMessage For="() => _modelo.Password" />
+            </div>
+
+            <Alertas Error="@_error" />
+
+            <button type="submit" class="btn btn-primary w-100" disabled="@_enviando">
+                @if (_enviando)
+                {
+                    <span class="spinner-border spinner-border-sm me-2"></span>
+                }
+                Ingresar
+            </button>
+        </EditForm>
+
+        <div class="mt-3 small">
+            <a href="javascript:void(0)" class="text-muted" @onclick="() => _recuperar = !_recuperar">¿Olvidó su contraseña?</a>
+            @if (_recuperar)
+            {
+                <Pendiente Titulo="Recuperación de contraseña">Contacte al administrador de su empresa mientras se habilita esta función.</Pendiente>
+            }
+        </div>
+
+        @if (Opciones.UsarMock)
+        {
+            <div class="alert alert-info small mt-3 mb-0">
+                <strong>Modo demostración</strong> (API simulada). Contraseña: <code>siga123</code>
+                <ul class="mb-0 mt-1 ps-3">
+                    @foreach (var (email, rol) in _demo)
+                    {
+                        <li><a href="javascript:void(0)" @onclick="() => _modelo.Email = email">@email</a> <span class="text-muted">— @rol</span></li>
+                    }
+                </ul>
+            </div>
+        }
+    </div>
+</div>
+
+@code {
+    [SupplyParameterFromQuery] public string? Volver { get; set; }
+
+    private readonly Modelo _modelo = new();
+    private string? _error;
+    private bool _enviando;
+    private bool _recuperar;
+
+    private readonly (string, string)[] _demo =
+    [
+        ("admin@siga.uy", "Administrador General"),
+        ("gerencia@losceibos.uy", "Admin. de Empresa"),
+        ("ingeniero@losceibos.uy", "Ingeniero Agrónomo"),
+        ("operario@losceibos.uy", "Operario de Campo"),
+        ("contratista@fumnorte.uy", "Contratista")
+    ];
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Sesion.RestaurarAsync();
+        if (Sesion.Autenticado) Nav.NavigateTo("/");
+    }
+
+    private async Task Ingresar()
+    {
+        _enviando = true;
+        _error = null;
+        try
+        {
+            var auth = await Api.LoginAsync(new LoginRequest(_modelo.Email.Trim(), _modelo.Password));
+            await Sesion.IniciarAsync(auth);
+            var destino = string.IsNullOrEmpty(Volver) || Volver.StartsWith("login") || Volver.Contains("://") ? "/" : "/" + Volver;
+            Nav.NavigateTo(destino);
+        }
+        catch (ApiException ex)
+        {
+            _error = ex.Message;
+        }
+        catch (HttpRequestException)
+        {
+            _error = "No se pudo conectar con el servidor de SIGA.";
+        }
+        finally
+        {
+            _enviando = false;
+        }
+    }
+
+    private class Modelo
+    {
+        [System.ComponentModel.DataAnnotations.Required(ErrorMessage = "Ingrese su email")]
+        public string Email { get; set; } = "";
+
+        [System.ComponentModel.DataAnnotations.Required(ErrorMessage = "Ingrese su contraseña")]
+        public string Password { get; set; } = "";
+    }
+}

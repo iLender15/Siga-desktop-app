@@ -1,0 +1,135 @@
+@page "/empresas"
+@inherits SigaPage
+
+<PageTitle>Empresas · SIGA</PageTitle>
+
+<RoleGate Roles="[Rol.AdministradorGeneral]">
+    <div class="encabezado">
+        <div>
+            <h1 class="mb-0">Empresas</h1>
+            <div class="text-muted small">Clientes (tenants) de la plataforma — RF-01</div>
+        </div>
+        <button class="btn btn-primary" @onclick="Nueva">+ Nueva empresa</button>
+    </div>
+
+    <Alertas Error="@Error" Exito="@Exito" />
+
+    <div class="form-check form-switch mb-2">
+        <input class="form-check-input" type="checkbox" id="inactivas" @bind="_verInactivas" />
+        <label class="form-check-label" for="inactivas">Mostrar inactivas</label>
+    </div>
+
+    @if (Cargando)
+    {
+        <Spinner />
+    }
+    else
+    {
+        <div class="card">
+            <table class="table table-hover mb-0 align-middle">
+                <thead><tr><th>Razón social</th><th>Nombre comercial</th><th>RUT</th><th>Alta</th><th>Estado</th><th></th></tr></thead>
+                <tbody>
+                    @foreach (var e in _empresas.Where(x => _verInactivas || x.Estado == EstadoRegistro.Activo).OrderBy(x => x.RazonSocial))
+                    {
+                        <tr>
+                            <td>@e.RazonSocial</td>
+                            <td>@e.NombreComercial</td>
+                            <td><code>@e.RutIdentificacion</code></td>
+                            <td>@Fecha(DateOnly.FromDateTime(e.FechaAlta.LocalDateTime))</td>
+                            <td><Badge Valor="e.Estado" /></td>
+                            <td class="text-end text-nowrap">
+                                @if (e.Estado == EstadoRegistro.Activo)
+                                {
+                                    <button class="btn btn-sm btn-outline-secondary" @onclick="() => Editar(e)">Editar</button>
+                                    <button class="btn btn-sm btn-outline-danger ms-1" @onclick="() => _aDesactivar = e">Desactivar</button>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+
+    <Modal @bind-Visible="_mostrarForm" Titulo="@(_esNueva ? "Nueva empresa" : "Editar empresa")">
+        <ChildContent>
+        <EditForm Model="_form" OnValidSubmit="Guardar" id="formEmpresa">
+            <DataAnnotationsValidator />
+            <div class="mb-3">
+                <label class="form-label">Razón social *</label>
+                <InputText class="form-control" @bind-Value="_form.RazonSocial" />
+                <ValidationMessage For="() => _form.RazonSocial" />
+            </div>
+            <div class="mb-3">
+                <label class="form-label">Nombre comercial</label>
+                <InputText class="form-control" @bind-Value="_form.NombreComercial" />
+            </div>
+            <div class="mb-3">
+                <label class="form-label">RUT *</label>
+                <InputText class="form-control" @bind-Value="_form.RutIdentificacion" />
+                <ValidationMessage For="() => _form.RutIdentificacion" />
+            </div>
+        </EditForm>
+        </ChildContent>
+        <Pie>
+            <button class="btn btn-secondary" @onclick="() => _mostrarForm = false">Cancelar</button>
+            <button class="btn btn-primary" type="submit" form="formEmpresa" disabled="@Guardando">Guardar</button>
+        </Pie>
+    </Modal>
+
+    <Modal Visible="_aDesactivar is not null" VisibleChanged="(bool _) => _aDesactivar = null" Titulo="Desactivar empresa">
+        <ChildContent>
+        <p>¿Desactivar <strong>@_aDesactivar?.RazonSocial</strong>? Sus usuarios perderán el acceso. Los datos históricos se conservan (baja lógica).</p>
+        </ChildContent>
+        <Pie>
+            <button class="btn btn-secondary" @onclick="() => _aDesactivar = null">Cancelar</button>
+            <button class="btn btn-danger" @onclick="Desactivar" disabled="@Guardando">Desactivar</button>
+        </Pie>
+    </Modal>
+</RoleGate>
+
+@code {
+    private List<Empresa> _empresas = [];
+    private bool _verInactivas, _mostrarForm, _esNueva;
+    private Empresa _form = new();
+    private Empresa? _aDesactivar;
+
+    protected override async Task CargarAsync() => _empresas = await Api.ListarAsync<Empresa>();
+
+    private void Nueva()
+    {
+        _form = new Empresa();
+        _esNueva = true;
+        _mostrarForm = true;
+    }
+
+    private void Editar(Empresa e)
+    {
+        _form = new Empresa
+        {
+            IdEmpresa = e.IdEmpresa, RazonSocial = e.RazonSocial, NombreComercial = e.NombreComercial,
+            RutIdentificacion = e.RutIdentificacion, Estado = e.Estado, FechaAlta = e.FechaAlta
+        };
+        _esNueva = false;
+        _mostrarForm = true;
+    }
+
+    private async Task Guardar()
+    {
+        if (await GuardarAsync(() => _esNueva ? Api.CrearAsync(_form) : Api.ActualizarAsync(_form), "Empresa guardada."))
+        {
+            _mostrarForm = false;
+            await RecargarAsync();
+        }
+    }
+
+    private async Task Desactivar()
+    {
+        var id = _aDesactivar!.IdEmpresa;
+        if (await GuardarAsync(() => Api.DesactivarAsync<Empresa>(id), "Empresa desactivada."))
+        {
+            _aDesactivar = null;
+            await RecargarAsync();
+        }
+    }
+}

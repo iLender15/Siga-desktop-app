@@ -1,0 +1,66 @@
+@inject Lookup L
+@* Desglose de costos de una campaña (RF-23 / RN-09). Reutilizado en la ficha y en Reportes. *@
+
+@if (Reporte is null)
+{
+    <div class="text-muted">Sin datos de costos.</div>
+}
+else
+{
+    var rubros = new (string Nombre, decimal Valor)[]
+    {
+        ("Insumos", Reporte.TotalInsumos), ("Maquinaria", Reporte.TotalMaquinaria),
+        ("Mano de obra interna", Reporte.TotalManoObraInterna), ("Contratistas", Reporte.TotalContratistas)
+    };
+    <div class="row g-4">
+        <div class="col-lg-4">
+            <div class="card">
+                <div class="card-body">
+                    @foreach (var (nombre, valor) in rubros)
+                    {
+                        var pct = Reporte.Total == 0 ? 0 : (double)(valor / Reporte.Total) * 100;
+                        <div class="mb-3">
+                            <div class="d-flex justify-content-between small"><span>@nombre</span><span>US$ @valor.ToString("N2") (@pct.ToString("N0")%)</span></div>
+                            <div class="barra"><div style="width:@pct.ToString(System.Globalization.CultureInfo.InvariantCulture)%"></div></div>
+                        </div>
+                    }
+                    <hr />
+                    <div class="d-flex justify-content-between fw-semibold"><span>Total</span><span>US$ @Reporte.Total.ToString("N2")</span></div>
+                    @if (Reporte.SuperficieHa > 0)
+                    {
+                        <div class="d-flex justify-content-between small text-muted"><span>Por hectárea</span><span>US$ @((Reporte.Total / (decimal)Reporte.SuperficieHa).ToString("N2"))</span></div>
+                    }
+                </div>
+            </div>
+        </div>
+        <div class="col-lg-8">
+            <div class="card">
+                <table class="table table-sm mb-0">
+                    <thead><tr><th>Tarea</th><th>Fecha</th><th class="num">Insumos</th><th class="num">Maquinaria</th><th class="num">M. de obra</th><th class="num">Total</th></tr></thead>
+                    <tbody>
+                        @foreach (var t in Reporte.Tareas)
+                        {
+                            <tr>
+                                <td><a href="tareas/@t.IdTarea">@L.TipoTarea(t.IdTipoTarea)</a>@(t.EsContratista ? " (contr.)" : "")</td>
+                                <td>@t.FechaRealizacion?.ToLocalTime().ToString("dd/MM/yyyy")</td>
+                                <td class="num">@t.Insumos.ToString("N2")</td>
+                                <td class="num">@t.Maquinaria.ToString("N2")</td>
+                                <td class="num">@t.ManoObra.ToString("N2")</td>
+                                <td class="num fw-semibold">@t.Total.ToString("N2")</td>
+                            </tr>
+                        }
+                        @if (Reporte.Tareas.Count == 0)
+                        {
+                            <tr><td colspan="6" class="text-muted">Aún no hay tareas realizadas.</td></tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+            <div class="small text-muted mt-2">Sólo se computan tareas activas en estado Realizada (RN-09). Montos en US$ — moneda única pendiente de confirmar (Sección 8 A.1).</div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public CostoCampanaReporte? Reporte { get; set; }
+}

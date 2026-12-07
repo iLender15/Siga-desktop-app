@@ -1,0 +1,89 @@
+@page "/establecimientos"
+@inherits SigaPage
+
+<PageTitle>Establecimientos · SIGA</PageTitle>
+
+<div class="encabezado">
+    <div>
+        <h1 class="mb-0">Establecimientos</h1>
+        <div class="text-muted small">RF-06 · Unidades productivas de la empresa</div>
+    </div>
+    @if (PuedeGestionarEstructura)
+    {
+        <button class="btn btn-primary" @onclick="Nuevo" disabled="@(Sesion.IdEmpresaActiva is null)"
+                title="@(Sesion.IdEmpresaActiva is null ? "Seleccione una empresa en la barra superior" : "")">+ Nuevo establecimiento</button>
+    }
+</div>
+
+<Alertas Error="@Error" Exito="@Exito" />
+
+<div class="mapa-pendiente mb-3">
+    Mapa de establecimientos y potreros — integración con Leaflet pendiente
+</div>
+
+@if (Cargando)
+{
+    <Spinner />
+}
+else if (_lista.Count == 0)
+{
+    <div class="text-muted">No hay establecimientos registrados.</div>
+}
+else
+{
+    <div class="row g-3">
+        @foreach (var e in _lista.OrderBy(x => x.Estado).ThenBy(x => x.Nombre))
+        {
+            var potreros = L.Potreros.Values.Where(p => p.IdEstablecimiento == e.IdEstablecimiento && p.Estado == EstadoRegistro.Activo).ToList();
+            <div class="col-md-6 col-xl-4">
+                <a class="card h-100 text-decoration-none text-body @(e.Estado != EstadoRegistro.Activo ? "opacity-50" : "")" href="establecimientos/@e.IdEstablecimiento">
+                    <div class="card-body">
+                        <div class="d-flex justify-content-between">
+                            <h5 class="card-title mb-1">@e.Nombre</h5>
+                            <Badge Valor="e.Estado" />
+                        </div>
+                        <div class="small text-muted mb-2">@e.UbicacionDescripcion</div>
+                        @if (Sesion.IdEmpresaActiva is null)
+                        {
+                            <div class="small mb-2">Empresa: @_empresas.GetValueOrDefault(e.IdEmpresa)</div>
+                        }
+                        <div class="d-flex gap-4">
+                            <div><div class="fs-5 fw-semibold">@e.SuperficieTotalHa.ToString("N0")</div><div class="small text-muted">ha totales</div></div>
+                            <div><div class="fs-5 fw-semibold">@potreros.Count</div><div class="small text-muted">potreros</div></div>
+                            <div><div class="fs-5 fw-semibold">@potreros.Sum(p => p.SuperficieHa).ToString("N0")</div><div class="small text-muted">ha delimitadas</div></div>
+                        </div>
+                    </div>
+                </a>
+            </div>
+        }
+    </div>
+}
+
+<EstablecimientoForm @bind-Visible="_mostrarForm" Modelo="_form" EsNuevo="true" Guardado="AlGuardar" />
+
+@code {
+    private List<Establecimiento> _lista = [];
+    private Dictionary<Guid, string> _empresas = [];
+    private bool _mostrarForm;
+    private Establecimiento _form = new();
+
+    protected override async Task CargarAsync()
+    {
+        _lista = await Api.ListarAsync<Establecimiento>();
+        if (Sesion.EsSuperAdmin)
+            _empresas = (await Api.ListarAsync<Empresa>()).ToDictionary(x => x.IdEmpresa, x => x.RazonSocial);
+    }
+
+    private void Nuevo()
+    {
+        _form = new Establecimiento { IdEmpresa = Sesion.IdEmpresaActiva!.Value };
+        _mostrarForm = true;
+    }
+
+    private async Task AlGuardar(Establecimiento e)
+    {
+        L.Invalidar();
+        await L.CargarAsync();
+        Nav.NavigateTo($"establecimientos/{e.IdEstablecimiento}");
+    }
+}

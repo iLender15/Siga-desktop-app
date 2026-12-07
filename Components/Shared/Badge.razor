@@ -1,0 +1,45 @@
+@* Insignia de estado coloreada según el valor del enum. *@
+<span class="badge rounded-pill @Clase">@Texto</span>
+
+@code {
+    [Parameter, EditorRequired] public object Valor { get; set; } = default!;
+
+    private string Texto => Valor switch
+    {
+        EstadoCampana e => e.Texto(),
+        EstadoTarea e => e.Texto(),
+        EstadoResolucion e => e.Texto(),
+        Severidad e => e.Texto(),
+        SolucionoProblema e => e.Texto(),
+        Rol e => e.Texto(),
+        _ => Valor?.ToString() ?? ""
+    };
+
+    private string Clase => Valor switch
+    {
+        EstadoRegistro.Activo => "text-bg-success",
+        EstadoRegistro.Inactivo => "text-bg-secondary",
+        EstadoRegistro.Sustituido => "text-bg-warning",
+        EstadoCampana.EnCurso => "text-bg-success",
+        EstadoCampana.Planificada => "text-bg-info",
+        EstadoCampana.Finalizada => "text-bg-secondary",
+        EstadoCampana.Cancelada => "text-bg-dark",
+        EstadoTarea.Pendiente => "text-bg-warning",
+        EstadoTarea.EnEjecucion => "text-bg-info",
+        EstadoTarea.Realizada => "text-bg-success",
+        EstadoTarea.Cancelada => "text-bg-dark",
+        EstadoResolucion.Abierto => "text-bg-danger",
+        EstadoResolucion.EnTratamiento => "text-bg-warning",
+        EstadoResolucion.Resuelto => "text-bg-success",
+        EstadoResolucion.ParcialmenteResuelto => "text-bg-info",
+        EstadoResolucion.NoResuelto => "text-bg-dark",
+        Severidad.Baja => "text-bg-light border",
+        Severidad.Media => "text-bg-warning",
+        Severidad.Alta => "text-bg-danger",
+        Severidad.Critica => "text-bg-dark",
+        SolucionoProblema.Si => "text-bg-success",
+        SolucionoProblema.Parcialmente => "text-bg-warning",
+        SolucionoProblema.No => "text-bg-danger",
+        _ => "text-bg-light border"
+    };
+}

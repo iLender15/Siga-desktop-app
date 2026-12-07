@@ -1,0 +1,125 @@
+@page "/tareas"
+@inherits SigaPage
+
+<PageTitle>Tareas · SIGA</PageTitle>
+
+<div class="encabezado">
+    <div>
+        <h1 class="mb-0">@(_esContratista ? "Mis tareas asignadas" : "Tareas")</h1>
+        <div class="text-muted small">RF-14 / RF-15 · Intervenciones planificadas y ejecutadas</div>
+    </div>
+    @if (PuedeGestionarAgronomia)
+    {
+        <a class="btn btn-primary" href="tareas/nueva">+ Nueva tarea</a>
+    }
+</div>
+
+<Alertas Error="@Error" />
+
+<div class="btn-group mb-3" role="group">
+    @foreach (var (clave, texto) in _vistas)
+    {
+        <button class="btn btn-sm @(_vista == clave ? "btn-secondary" : "btn-outline-secondary")" @onclick="() => _vista = clave">
+            @texto <span class="badge text-bg-light ms-1">@Contar(clave)</span>
+        </button>
+    }
+</div>
+@if (!_esContratista)
+{
+    <div class="row g-2 mb-3">
+        <div class="col-md-3">
+            <select class="form-select form-select-sm" @bind="_fTipo">
+                <option value="">Todos los tipos</option>
+                @foreach (var t in L.Catalogo(Catalogos.TiposTarea))
+                {
+                    <option value="@t.Id">@t.Nombre</option>
+                }
+            </select>
+        </div>
+        <div class="col-md-3">
+            <select class="form-select form-select-sm" @bind="_fEjecutor">
+                <option value="@Guid.Empty">Cualquier ejecutor</option>
+                @foreach (var u in L.Usuarios.Values.Where(u => u.Roles.Any(r => r is Rol.OperarioCampo or Rol.Contratista)).OrderBy(u => u.NombreCompleto))
+                {
+                    <option value="@u.IdUsuario">@u.NombreCompleto</option>
+                }
+            </select>
+        </div>
+    </div>
+}
+
+@if (Cargando)
+{
+    <Spinner />
+}
+else
+{
+    <div class="card">
+        <table class="table table-hover mb-0 align-middle">
+            <thead>
+                <tr>
+                    <th>Tipo</th><th>Potrero</th><th>Campaña</th><th>Programada</th><th>Realizada</th>
+                    @if (!_esContratista)
+                    {
+                        <th>Ejecutor</th><th class="num">Costo</th>
+                    }
+                    <th>Estado</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var t in Filtradas)
+                {
+                    <tr class="fila-clic" @onclick='() => Nav.NavigateTo($"tareas/{t.IdTarea}")'>
+                        <td>@L.TipoTarea(t.IdTipoTarea)</td>
+                        <td>@L.Potrero(t.IdPotrero) <span class="small text-muted">@L.EstablecimientoDePotrero(t.IdPotrero)</span></td>
+                        <td>@L.Campana(t.IdCampana)</td>
+                        <td>@Fecha(t.FechaProgramada)</td>
+                        <td>@Fecha(t.FechaHoraRealizacion)</td>
+                        @if (!_esContratista)
+                        {
+                            <td>@L.Usuario(t.IdUsuarioEjecutor)@(t.EsContratista ? " (contr.)" : "")</td>
+                            <td class="num">@(t.EstadoTarea == EstadoTarea.Realizada ? Dinero(t.CostoTotalCalculado) : "—")</td>
+                        }
+                        <td><Badge Valor="t.EstadoTarea" /></td>
+                    </tr>
+                }
+                @if (!Filtradas.Any())
+                {
+                    <tr><td colspan="8" class="text-muted">No hay tareas.</td></tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
+
+@code {
+    private List<Tarea> _tareas = [];
+    private bool _esContratista;
+    private string _vista = "pendientes";
+    private string _fTipo = "";
+    private Guid _fEjecutor;
+
+    private readonly (string, string)[] _vistas = [("pendientes", "Pendientes"), ("realizadas", "Realizadas"), ("todas", "Todas")];
+
+    private bool EnVista(Tarea t, string vista) => vista switch
+    {
+        "pendientes" => t.EstadoTarea is EstadoTarea.Pendiente or EstadoTarea.EnEjecucion,
+        "realizadas" => t.EstadoTarea == EstadoTarea.Realizada,
+        _ => true
+    };
+
+    private int Contar(string vista) => _tareas.Count(t => EnVista(t, vista));
+
+    private IEnumerable<Tarea> Filtradas => _tareas
+        .Where(t => EnVista(t, _vista))
+        .Where(t => _fTipo == "" || t.IdTipoTarea == _fTipo)
+        .Where(t => _fEjecutor == Guid.Empty || t.IdUsuarioEjecutor == _fEjecutor)
+        .OrderBy(t => t.EstadoTarea == EstadoTarea.Realizada)
+        .ThenByDescending(t => t.FechaHoraRealizacion ?? (t.FechaProgramada is { } f ? new DateTimeOffset(f.ToDateTime(TimeOnly.MinValue)) : DateTimeOffset.MinValue));
+
+    protected override async Task CargarAsync()
+    {
+        _esContratista = Sesion.Usuario!.Roles is [Rol.Contratista];
+        _tareas = await Api.ListarAsync<Tarea>(("Estado", EstadoRegistro.Activo));
+    }
+}
