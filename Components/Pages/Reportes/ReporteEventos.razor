@@ -1,0 +1,76 @@
+@inherits ReporteBase
+
+<Alertas Error="@Error" Exito="@Exito" />
+@if (Cargando && _r is null)
+{
+    <Spinner />
+}
+else if (_r is { } r)
+{
+    <div class="row g-3 mb-3">
+        <div class="col-md-5">
+            <div class="card h-100">
+                <div class="card-header">Totales por tipo de evento</div>
+                <div class="card-body">
+                    @{ var max = r.TotalesPorTipo.Count == 0 ? 1 : r.TotalesPorTipo.Max(t => t.Cantidad); }
+                    @foreach (var t in r.TotalesPorTipo.OrderByDescending(t => t.Cantidad))
+                    {
+                        <div class="mb-2">
+                            <div class="d-flex justify-content-between small"><span>@t.TipoEvento <span class="text-muted">(@CategoriasEvento.Texto(t.Categoria))</span></span><strong>@t.Cantidad</strong></div>
+                            <div class="barra @(t.Categoria == CategoriasEvento.Climatico ? "barra-clima" : "")"><div style="width:@((t.Cantidad * 100.0 / max).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture))%"></div></div>
+                        </div>
+                    }
+                    @if (r.TotalesPorTipo.Count == 0) { <span class="text-muted">Sin eventos.</span> }
+                </div>
+            </div>
+        </div>
+        <div class="col-md-7">
+            <div class="row g-3">
+                <div class="col-6"><Kpi Titulo="Eventos" Valor="@r.TotalesPorTipo.Sum(t => t.Cantidad).ToString()" /></div>
+                <div class="col-6"><Kpi Titulo="Severidad alta o crítica" Valor="@r.Detalle.Items.Sum(d => d.CantidadSeveridadAltaOCritica).ToString()" Subtitulo="en la página actual" /></div>
+                <div class="col-6"><Kpi Titulo="Biológicos" Valor="@r.TotalesPorTipo.Where(t => t.Categoria == CategoriasEvento.Biologico).Sum(t => t.Cantidad).ToString()" /></div>
+                <div class="col-6"><Kpi Titulo="Climáticos" Valor="@r.TotalesPorTipo.Where(t => t.Categoria == CategoriasEvento.Climatico).Sum(t => t.Cantidad).ToString()" /></div>
+            </div>
+        </div>
+    </div>
+    <div class="d-flex justify-content-between align-items-center mb-1">
+        <span class="fw-semibold">Detalle por establecimiento, potrero, campaña y tipo</span>
+        <button class="btn btn-sm btn-outline-secondary d-print-none" disabled="@Guardando" @onclick="CsvAsync">Exportar CSV</button>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-sm table-hover">
+            <thead><tr><th>Establecimiento</th><th>Potrero</th><th>Campaña</th><th>Tipo</th><th class="text-end">Cantidad</th><th class="text-end">Alta/crítica</th><th>Primera</th><th>Última</th></tr></thead>
+            <tbody>
+                @foreach (var d in r.Detalle.Items)
+                {
+                    <tr>
+                        <td>@d.Establecimiento</td>
+                        <td><a href="potreros/@d.IdPotrero">@d.Potrero</a></td>
+                        <td><a href="campanas/@d.IdCampana">@d.Campana</a></td>
+                        <td>@d.TipoEvento <Badge Valor="@d.Categoria" /></td>
+                        <td class="text-end">@d.Cantidad</td>
+                        <td class="text-end">@d.CantidadSeveridadAltaOCritica</td>
+                        <td class="small">@Fecha(d.PrimeraOcurrencia)</td>
+                        <td class="small">@Fecha(d.UltimaOcurrencia)</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+    <Paginador Pagina="r.Detalle.Pagina" TotalPaginas="r.Detalle.TotalPaginas" TotalItems="r.Detalle.TotalItems" IrA="IrAAsync" />
+}
+
+@code {
+    private ReporteEventosResponse? _r;
+
+    protected override async Task ConsultarAsync() => _r = await Api.ReporteEventosAsync(FiltroPagina());
+
+    private Task CsvAsync() => ExportarAsync(async () =>
+    {
+        var filas = await TodoAsync(async f => (await Api.ReporteEventosAsync(f)).Detalle);
+        await Exportar.CsvAsync("eventos_por_ubicacion", filas,
+            new Columna<ReporteEventosFila>("Establecimiento", d => d.Establecimiento), new("Potrero", d => d.Potrero), new("Campaña", d => d.Campana),
+            new("Tipo de evento", d => d.TipoEvento), new("Categoría", d => CategoriasEvento.Texto(d.Categoria)), new("Cantidad", d => d.Cantidad),
+            new("Severidad alta o crítica", d => d.CantidadSeveridadAltaOCritica), new("Primera ocurrencia", d => d.PrimeraOcurrencia), new("Última ocurrencia", d => d.UltimaOcurrencia));
+    });
+}

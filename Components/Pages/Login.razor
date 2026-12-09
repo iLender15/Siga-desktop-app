@@ -1,8 +1,7 @@
 @page "/login"
 @layout LoginLayout
-@inject ISigaApi Api
+@inject SigaApi Api
 @inject SessionState Sesion
-@inject SigaApiOptions Opciones
 @inject NavigationManager Nav
 
 <PageTitle>Ingresar · SIGA</PageTitle>
@@ -40,46 +39,28 @@
             <a href="javascript:void(0)" class="text-muted" @onclick="() => _recuperar = !_recuperar">¿Olvidó su contraseña?</a>
             @if (_recuperar)
             {
-                <Pendiente Titulo="Recuperación de contraseña">Contacte al administrador de su empresa mientras se habilita esta función.</Pendiente>
+                <div class="alert alert-info small mt-2 mb-0">
+                    Solicite al administrador de su empresa que le asigne una contraseña nueva desde
+                    <em>Administración › Usuarios</em>. Al restablecerla se cierran todas sus sesiones abiertas.
+                    Luego podrá cambiarla desde <em>Mi perfil</em>.
+                </div>
             }
         </div>
-
-        @if (Opciones.UsarMock)
-        {
-            <div class="alert alert-info small mt-3 mb-0">
-                <strong>Modo demostración</strong> (API simulada). Contraseña: <code>siga123</code>
-                <ul class="mb-0 mt-1 ps-3">
-                    @foreach (var (email, rol) in _demo)
-                    {
-                        <li><a href="javascript:void(0)" @onclick="() => _modelo.Email = email">@email</a> <span class="text-muted">— @rol</span></li>
-                    }
-                </ul>
-            </div>
-        }
     </div>
 </div>
 
 @code {
     [SupplyParameterFromQuery] public string? Volver { get; set; }
 
-    private readonly Modelo _modelo = new();
+    private readonly LoginRequest _modelo = new();
     private string? _error;
     private bool _enviando;
     private bool _recuperar;
 
-    private readonly (string, string)[] _demo =
-    [
-        ("admin@siga.uy", "Administrador General"),
-        ("gerencia@losceibos.uy", "Admin. de Empresa"),
-        ("ingeniero@losceibos.uy", "Ingeniero Agrónomo"),
-        ("operario@losceibos.uy", "Operario de Campo"),
-        ("contratista@fumnorte.uy", "Contratista")
-    ];
-
     protected override async Task OnInitializedAsync()
     {
         await Sesion.RestaurarAsync();
-        if (Sesion.Autenticado) Nav.NavigateTo("/");
+        if (Sesion.Autenticado) Nav.NavigateTo("");
     }
 
     private async Task Ingresar()
@@ -88,18 +69,15 @@
         _error = null;
         try
         {
-            var auth = await Api.LoginAsync(new LoginRequest(_modelo.Email.Trim(), _modelo.Password));
-            await Sesion.IniciarAsync(auth);
-            var destino = string.IsNullOrEmpty(Volver) || Volver.StartsWith("login") || Volver.Contains("://") ? "/" : "/" + Volver;
-            Nav.NavigateTo(destino);
+            var login = await Api.LoginAsync(new LoginRequest { Email = _modelo.Email.Trim(), Password = _modelo.Password });
+            await Sesion.ActualizarTokensAsync(login);
+            await Sesion.EstablecerPerfilAsync(await Api.PerfilAsync());
+            Nav.NavigateTo(DestinoSeguro(Volver));
         }
         catch (ApiException ex)
         {
-            _error = ex.Message;
-        }
-        catch (HttpRequestException)
-        {
-            _error = "No se pudo conectar con el servidor de SIGA.";
+            _error = ex.StatusCode == 401 ? "Email o contraseña incorrectos, o usuario inactivo." : ex.Message;
+            await Sesion.CerrarAsync();
         }
         finally
         {
@@ -107,12 +85,9 @@
         }
     }
 
-    private class Modelo
-    {
-        [System.ComponentModel.DataAnnotations.Required(ErrorMessage = "Ingrese su email")]
-        public string Email { get; set; } = "";
-
-        [System.ComponentModel.DataAnnotations.Required(ErrorMessage = "Ingrese su contraseña")]
-        public string Password { get; set; } = "";
-    }
+    /// <summary>Sólo rutas relativas de la propia aplicación (evita redirecciones abiertas).</summary>
+    private static string DestinoSeguro(string? volver) =>
+        string.IsNullOrWhiteSpace(volver) || volver.StartsWith("login") || volver.Contains(':') || volver.StartsWith('/') || volver.StartsWith('\\')
+            ? ""
+            : volver;
 }

@@ -1,110 +1,146 @@
-@inject ISigaApi Api
-@inject Lookup L
+@page "/campanas/nueva"
+@page "/campanas/{Id:guid}/editar"
+@inherits SigaPage
 
-<Modal Visible="Visible" VisibleChanged="VisibleChanged" Titulo="@(Modelo.IdCampana == Guid.Empty ? "Nueva campaña" : "Editar campaña")">
-        <ChildContent>
-    <EditForm Model="Modelo" OnValidSubmit="Guardar" id="formCampana">
-        <DataAnnotationsValidator />
-        <div class="mb-3">
-            <label class="form-label">Potrero *</label>
-            <select class="form-select" @bind="Modelo.IdPotrero" disabled="@PotreroFijo">
-                <option value="@Guid.Empty">Seleccione…</option>
-                @foreach (var g in L.Potreros.Values.Where(p => p.Estado == EstadoRegistro.Activo).GroupBy(p => p.IdEstablecimiento))
+<PageTitle>@(Id is null ? "Nueva campaña" : "Editar campaña") · SIGA</PageTitle>
+
+<RoleGate Permitidos="Roles.Gestion">
+    <nav aria-label="breadcrumb"><ol class="breadcrumb">
+        <li class="breadcrumb-item"><a href="campanas">Campañas</a></li>
+        @if (Id is { } id) { <li class="breadcrumb-item"><a href="campanas/@id">@_modelo.NombreCampana</a></li> }
+        <li class="breadcrumb-item active">@(Id is null ? "Nueva" : "Editar")</li>
+    </ol></nav>
+    <h1 class="h3">@(Id is null ? "Nueva campaña" : "Editar campaña")</h1>
+
+    @if (Cargando)
+    {
+        <Spinner />
+    }
+    else
+    {
+        <EditForm Model="_modelo" OnValidSubmit="GuardarAsync" style="max-width:720px">
+            <DataAnnotationsValidator />
+            @if (Id is null)
+            {
+                <div class="row g-2 mb-3">
+                    <div class="col-md-6">
+                        <label class="form-label">Establecimiento *</label>
+                        <select class="form-select" value="@_idEstablecimiento" @onchange="CambiarEstablecimientoAsync">
+                            <option value="@Guid.Empty">Seleccione…</option>
+                            @foreach (var e in L.Establecimientos.Where(e => e.Estado == EstadosRegistro.Activo)) { <option value="@e.IdEstablecimiento">@e.Nombre</option> }
+                        </select>
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label">Potrero *</label>
+                        <InputSelect class="form-select" @bind-Value="_modelo.IdPotrero">
+                            <option value="@Guid.Empty">Seleccione…</option>
+                            @foreach (var p in _potreros)
+                            {
+                                <option value="@p.IdPotrero" disabled="@(p.CampanaEnCurso is not null)">@p.NombreCodigo (@Ha(p.SuperficieHa))@(p.CampanaEnCurso is { } c ? $" — en curso: {c.NombreCampana}" : "")</option>
+                            }
+                        </InputSelect>
+                        <div class="form-text">Un potrero sólo puede tener una campaña en curso a la vez (RN-03).</div>
+                    </div>
+                </div>
+            }
+            else
+            {
+                <p class="text-muted">@_campana?.NombreEstablecimiento › @_campana?.NombrePotrero · <Badge Valor="@_campana?.EstadoCampana" /></p>
+            }
+            <div class="row g-2 mb-3">
+                <div class="col-md-7">
+                    <label class="form-label">Nombre de la campaña *</label>
+                    <InputText class="form-control" @bind-Value="_modelo.NombreCampana" placeholder="Soja 2026/27" />
+                    <ValidationMessage For="() => _modelo.NombreCampana" />
+                </div>
+                <div class="col-md-5">
+                    <label class="form-label">Cultivo *</label>
+                    <InputSelect class="form-select" @bind-Value="_modelo.IdCultivo">
+                        <option value="@Guid.Empty">Seleccione…</option>
+                        @foreach (var c in L.Cultivos.Where(c => c.Estado == EstadosRegistro.Activo || c.Id == _modelo.IdCultivo)) { <option value="@c.Id">@c.Nombre</option> }
+                    </InputSelect>
+                </div>
+            </div>
+            <div class="row g-2 mb-3">
+                <div class="col-md-4">
+                    <label class="form-label">Inicio de preparación *</label>
+                    <InputDate class="form-control" @bind-Value="_modelo.FechaInicioPreparacion" />
+                    <ValidationMessage For="() => _modelo.FechaInicioPreparacion" />
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label">@(_campana?.EstadoCampana == EstadosCampana.Finalizada ? "Fecha de cierre *" : "Fin estimado")</label>
+                    <InputDate class="form-control" @bind-Value="_modelo.FechaFin" />
+                </div>
+                @if (Id is null)
                 {
-                    <optgroup label="@L.Establecimiento(g.Key)">
-                        @foreach (var p in g.OrderBy(p => p.NombreCodigo))
-                        {
-                            <option value="@p.IdPotrero">@p.NombreCodigo (@p.SuperficieHa.ToString("N0") ha)</option>
-                        }
-                    </optgroup>
+                    <div class="col-md-4">
+                        <label class="form-label">Estado inicial</label>
+                        <InputSelect class="form-select" @bind-Value="_modelo.EstadoInicial">
+                            <option value="@EstadosCampana.Planificada">Planificada</option>
+                            <option value="@EstadosCampana.EnCurso">En curso</option>
+                        </InputSelect>
+                    </div>
                 }
-            </select>
-        </div>
-        <div class="row">
-            <div class="col-md-5 mb-3">
-                <label class="form-label">Cultivo *</label>
-                <InputSelect class="form-select" @bind-Value="Modelo.IdCultivo" @bind-Value:after="SugerirNombre">
-                    <option value="">Seleccione…</option>
-                    @foreach (var c in L.Catalogo(Catalogos.Cultivos))
-                    {
-                        <option value="@c.Id">@c.Nombre</option>
-                    }
-                </InputSelect>
-                <ValidationMessage For="() => Modelo.IdCultivo" />
             </div>
-            <div class="col-md-7 mb-3">
-                <label class="form-label">Nombre de la campaña *</label>
-                <InputText class="form-control" @bind-Value="Modelo.NombreCampana" placeholder="Ej. Soja 2026/27" />
-                <ValidationMessage For="() => Modelo.NombreCampana" />
+            <Alertas Error="@Error" Exito="@Exito" />
+            <div class="d-flex gap-2">
+                <button class="btn btn-primary" disabled="@(Guardando || _modelo.IdPotrero == Guid.Empty || _modelo.IdCultivo == Guid.Empty)">Guardar</button>
+                <a class="btn btn-secondary" href="@(Id is { } i ? $"campanas/{i}" : "campanas")">Cancelar</a>
             </div>
-        </div>
-        <div class="row">
-            <div class="col-md-6 mb-3">
-                <label class="form-label">Inicio (preparación del suelo) *</label>
-                <InputDate class="form-control" @bind-Value="Modelo.FechaInicio" />
-            </div>
-            <div class="col-md-6 mb-3">
-                <label class="form-label">Fin estimado</label>
-                <InputDate class="form-control" @bind-Value="Modelo.FechaFin" />
-            </div>
-        </div>
-        @if (Modelo.IdCampana == Guid.Empty)
-        {
-            <div class="form-check">
-                <input class="form-check-input" type="checkbox" id="iniciar" @bind="_iniciarYa" />
-                <label class="form-check-label" for="iniciar">Iniciar ahora (estado "En curso"); si no, queda "Planificada"</label>
-            </div>
-        }
-        <Alertas Error="@_error" />
-    </EditForm>
-        </ChildContent>
-    <Pie>
-        <button class="btn btn-secondary" @onclick="() => VisibleChanged.InvokeAsync(false)">Cancelar</button>
-        <button class="btn btn-primary" type="submit" form="formCampana" disabled="@(_guardando || Modelo.IdPotrero == Guid.Empty)">Guardar</button>
-    </Pie>
-</Modal>
+        </EditForm>
+    }
+</RoleGate>
 
 @code {
-    [Parameter] public bool Visible { get; set; }
-    [Parameter] public EventCallback<bool> VisibleChanged { get; set; }
-    [Parameter, EditorRequired] public Campana Modelo { get; set; } = new();
-    [Parameter] public bool PotreroFijo { get; set; }
-    [Parameter] public EventCallback<Campana> Guardado { get; set; }
+    [Parameter] public Guid? Id { get; set; }
+    [SupplyParameterFromQuery(Name = "potrero")] public Guid? PotreroInicial { get; set; }
 
-    private string? _error;
-    private bool _guardando, _iniciarYa;
+    private GuardarCampanaModelo _modelo = new() { EstadoInicial = EstadosCampana.Planificada };
+    private CampanaResponse? _campana;
+    private Guid _idEstablecimiento;
+    private List<PotreroResponse> _potreros = [];
 
-    private void SugerirNombre()
+    protected override async Task CargarAsync()
     {
-        if (!string.IsNullOrWhiteSpace(Modelo.NombreCampana) || string.IsNullOrEmpty(Modelo.IdCultivo)) return;
-        var y = Modelo.FechaInicio.Year;
-        var invierno = Modelo.IdCultivo is "trigo" or "cebada";
-        Modelo.NombreCampana = $"{L.Cultivo(Modelo.IdCultivo)} {(invierno ? y.ToString() : $"{y}/{(y + 1) % 100:00}")}";
+        await L.TodoAsync();
+        if (Id is { } id)
+        {
+            _campana = await Api.CampanaAsync(id);
+            _modelo = new GuardarCampanaModelo
+            {
+                IdPotrero = _campana.IdPotrero, IdCultivo = _campana.IdCultivo, NombreCampana = _campana.NombreCampana,
+                FechaInicioPreparacion = _campana.FechaInicioPreparacion, FechaFin = _campana.FechaFinCierre
+            };
+        }
+        else if (PotreroInicial is { } idPotrero)
+        {
+            var p = await Api.PotreroAsync(idPotrero);
+            _idEstablecimiento = p.IdEstablecimiento;
+            await CargarPotrerosAsync();
+            _modelo.IdPotrero = idPotrero;
+        }
     }
 
-    private async Task Guardar()
+    private async Task CambiarEstablecimientoAsync(ChangeEventArgs e)
     {
-        if (Modelo.FechaFin is { } fin && fin < Modelo.FechaInicio)
+        _idEstablecimiento = Guid.TryParse(e.Value?.ToString(), out var g) ? g : Guid.Empty;
+        _modelo.IdPotrero = Guid.Empty;
+        await EjecutarAsync(CargarPotrerosAsync);
+    }
+
+    private async Task CargarPotrerosAsync() =>
+        _potreros = _idEstablecimiento == Guid.Empty
+            ? []
+            : (await Api.TodosLosPotrerosAsync(new FiltroPotreros { IdEstablecimiento = _idEstablecimiento }))
+                .OrderBy(p => p.NombreCodigo, StringComparer.CurrentCultureIgnoreCase).ToList();
+
+    private async Task GuardarAsync()
+    {
+        CampanaResponse? r = null;
+        var ok = await GuardarAsync(async () =>
         {
-            _error = "La fecha de fin no puede ser anterior al inicio.";
-            return;
-        }
-        _guardando = true;
-        _error = null;
-        try
-        {
-            Campana r;
-            if (Modelo.IdCampana == Guid.Empty)
-            {
-                Modelo.EstadoCampana = _iniciarYa ? EstadoCampana.EnCurso : EstadoCampana.Planificada;
-                r = await Api.CrearAsync(Modelo);
-            }
-            else r = await Api.ActualizarAsync(Modelo);
-            L.Invalidar();
-            await VisibleChanged.InvokeAsync(false);
-            await Guardado.InvokeAsync(r);
-        }
-        catch (ApiException ex) { _error = ex.Message; }
-        finally { _guardando = false; }
+            r = Id is { } id ? await Api.ActualizarCampanaAsync(id, _modelo) : await Api.CrearCampanaAsync(_modelo);
+        }, "Campaña guardada.");
+        if (ok && r is not null) Nav.NavigateTo($"campanas/{r.IdCampana}");
     }
 }

@@ -3,436 +3,446 @@
 
 <PageTitle>Tarea · SIGA</PageTitle>
 
+<nav aria-label="breadcrumb"><ol class="breadcrumb">
+    <li class="breadcrumb-item"><a href="tareas">@(Sesion.EsContratista ? "Mis tareas" : "Tareas")</a></li>
+    @if (_d?.Tarea is { } h && !Sesion.EsContratista)
+    {
+        <li class="breadcrumb-item"><a href="campanas/@h.IdCampana">@h.NombreCampana</a></li>
+    }
+    <li class="breadcrumb-item active">Tarea @Corto(Id)</li>
+</ol></nav>
+
 <Alertas Error="@Error" Exito="@Exito" />
 
 @if (Cargando)
 {
     <Spinner />
 }
-else if (_t is not null)
+else if (_d is { Tarea: var t })
 {
-    <div class="migas">
-        <a href="tareas">Tareas</a> /
-        @if (!_esContratista)
-        {
-            <a href="campanas/@_t.IdCampana">@L.Campana(_t.IdCampana)</a> <span>/</span>
-        }
-    </div>
-    <div class="encabezado">
-        <div>
-            <h1 class="mb-0">@L.TipoTarea(_t.IdTipoTarea) <Badge Valor="_t.EstadoTarea" /></h1>
-            <div class="text-muted">@L.Potrero(_t.IdPotrero) · @L.EstablecimientoDePotrero(_t.IdPotrero) · @L.Campana(_t.IdCampana)</div>
+    var vigente = t.EstadoRegistro == EstadosRegistro.Activo;
+    var pendiente = vigente && t.EstadoTarea == EstadosTarea.Pendiente;
+    var realizada = vigente && t.EstadoTarea == EstadosTarea.Realizada;
+
+    @if (t.EstadoRegistro == EstadosRegistro.Sustituido)
+    {
+        <div class="alert alert-warning">
+            Versión <strong>sustituida</strong> de la tarea (corrección HU-08).
+            @if (t.IdRegistroSustituto is { } nueva) { <a href="tareas/@nueva">Ver la versión vigente</a> }
         </div>
-        <div class="d-flex gap-2">
-            @if (PuedeEjecutar)
+    }
+    else if (t.EstadoRegistro == EstadosRegistro.Inactivo)
+    {
+        <div class="alert alert-secondary">Esta tarea fue <strong>anulada</strong>. Se conserva por trazabilidad.</div>
+    }
+
+    <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
+        <div>
+            <h1 class="h3 mb-1">@t.TipoTarea <Badge Valor="@t.EstadoTarea" /> @if (!vigente) { <Badge Valor="@t.EstadoRegistro" /> }</h1>
+            <div class="text-muted">@t.NombreEstablecimiento › @t.NombrePotrero · @t.NombreCampana</div>
+        </div>
+        <div class="d-flex flex-wrap gap-2 d-print-none">
+            @if (pendiente && PuedeEjecutar(t))
             {
-                <button class="btn btn-success" @onclick="AbrirEjecucion">Registrar ejecución</button>
+                <button class="btn btn-primary" @onclick="AbrirEjecucion">Registrar ejecución</button>
             }
-            @if (PuedeGestionarAgronomia && _t.EstadoTarea is EstadoTarea.Pendiente or EstadoTarea.EnEjecucion)
+            @if (pendiente && Puede(Roles.Gestion))
             {
-                <button class="btn btn-outline-danger" @onclick="Cancelar" disabled="@Guardando">Cancelar tarea</button>
+                <button class="btn btn-outline-primary" @onclick="AbrirAsignacion">@(t.IdUsuarioEjecutor is null ? "Asignar" : "Reasignar")</button>
+            }
+            @if (vigente && t.EstadoTarea != EstadosTarea.Cancelada && Puede(Roles.Gestion))
+            {
+                <button class="btn btn-outline-secondary" @onclick="AbrirVinculo">Vincular eventos</button>
+                <a class="btn btn-outline-secondary" href="tareas/@t.IdTarea/sustituir">Corregir</a>
+            }
+            @if (pendiente && Puede(Roles.Gestion))
+            {
+                <button class="btn btn-outline-danger" @onclick="() => _confirmar = Confirmacion.Cancelar">Cancelar tarea</button>
+            }
+            @if (vigente && Puede(Roles.Gestion))
+            {
+                <button class="btn btn-outline-danger" @onclick="() => _confirmar = Confirmacion.Anular">Anular</button>
             }
         </div>
     </div>
 
-    <div class="row g-4">
+    <div class="row g-3 mb-3">
         <div class="col-lg-5">
-            <div class="card mb-4">
-                <div class="card-header"><strong>Datos de la tarea</strong></div>
+            <div class="card h-100">
                 <div class="card-body">
-                    @if (!string.IsNullOrWhiteSpace(_t.Instrucciones))
-                    {
-                        <div class="alert alert-light border small">@_t.Instrucciones</div>
-                    }
-                    <dl class="row small mb-0">
-                        <dt class="col-5">Creada por</dt><dd class="col-7">@L.Usuario(_t.IdUsuarioCreador)</dd>
-                        <dt class="col-5">Ejecutor</dt><dd class="col-7">@L.Usuario(_t.IdUsuarioEjecutor) @(_t.EsContratista ? "(contratista)" : "(interno)")</dd>
-                        <dt class="col-5">Programada</dt><dd class="col-7">@Fecha(_t.FechaProgramada)</dd>
-                        <dt class="col-5">Inicio</dt><dd class="col-7">@Fecha(_t.FechaHoraInicio)</dd>
-                        <dt class="col-5">Realizada</dt><dd class="col-7">@Fecha(_t.FechaHoraRealizacion)</dd>
+                    <dl class="row mb-0">
+                        <dt class="col-sm-5">Programada</dt>
+                        <dd class="col-sm-7 @(pendiente && t.FechaProgramada < Hora.Hoy ? "text-danger fw-semibold" : "")">@Fecha(t.FechaProgramada)@(pendiente && t.FechaProgramada < Hora.Hoy ? " (atrasada)" : "")</dd>
+                        <dt class="col-sm-5">Ejecutor</dt>
+                        <dd class="col-sm-7">@(t.NombreUsuarioEjecutor ?? "Sin asignar") @if (t.EsContratista) { <span class="badge text-bg-light border">Contratista</span> }</dd>
+                        <dt class="col-sm-5">Inicio</dt>
+                        <dd class="col-sm-7">@Fecha(t.FechaHoraInicio)</dd>
+                        <dt class="col-sm-5">Realización</dt>
+                        <dd class="col-sm-7">@Fecha(t.FechaHoraRealizacion)</dd>
+                        <dt class="col-sm-5">Creada por</dt>
+                        <dd class="col-sm-7">@t.NombreUsuarioCreador</dd>
+                        <dt class="col-sm-5">Indicaciones</dt>
+                        <dd class="col-sm-7" style="white-space:pre-wrap">@(t.Descripcion ?? "—")</dd>
                     </dl>
                 </div>
             </div>
-
-            @if (!_esContratista || _t.EstadoTarea == EstadoTarea.Realizada)
-            {
-                <div class="card mb-4">
-                    <div class="card-header"><strong>Costos</strong></div>
-                    <ul class="list-group list-group-flush small">
-                        <li class="list-group-item d-flex justify-content-between"><span>Insumos</span><span>@Dinero(_insumos.Sum(i => i.CostoSubtotalInsumo))</span></li>
-                        <li class="list-group-item d-flex justify-content-between"><span>Maquinaria</span><span>@Dinero(_maquinaria.Sum(m => m.CostoAsociadoMaquinaria))</span></li>
-                        <li class="list-group-item d-flex justify-content-between"><span>@(_t.EsContratista ? "Servicio contratista" : "Mano de obra")</span><span>@Dinero(_t.CostoManoObraServicio)</span></li>
-                        <li class="list-group-item d-flex justify-content-between fw-semibold"><span>Total</span><span>@Dinero(_t.CostoTotalCalculado)</span></li>
-                    </ul>
-                </div>
-            }
         </div>
-
         <div class="col-lg-7">
-            <h5>Insumos aplicados</h5>
-            <div class="card mb-4">
-                <table class="table table-sm mb-0">
-                    <thead><tr><th>Insumo</th><th class="num">Cantidad</th><th class="num">Dosis/ha</th><th class="num">Unitario</th><th class="num">Subtotal</th></tr></thead>
-                    <tbody>
-                        @foreach (var i in _insumos)
-                        {
-                            <tr>
-                                <td>@L.Insumo(i.IdInsumo)</td>
-                                <td class="num">@i.CantidadUtilizada.ToString("N1") @i.UnidadMedida</td>
-                                <td class="num">@i.DosisPorHa?.ToString("N2")</td>
-                                <td class="num">@i.CostoUnitarioMomento.ToString("N2")</td>
-                                <td class="num">@i.CostoSubtotalInsumo.ToString("N2")</td>
-                            </tr>
-                        }
-                        @if (_insumos.Count == 0)
-                        {
-                            <tr><td colspan="5" class="text-muted">Sin insumos registrados.</td></tr>
-                        }
-                    </tbody>
-                </table>
-            </div>
-
-            <h5>Maquinaria empleada</h5>
-            <div class="card mb-4">
-                <table class="table table-sm mb-0">
-                    <thead><tr><th>Equipo</th><th class="num">Horas / ha</th><th class="num">Costo</th></tr></thead>
-                    <tbody>
-                        @foreach (var m in _maquinaria)
-                        {
-                            <tr>
-                                <td>@L.Maquinaria(m.IdMaquinaria)</td>
-                                <td class="num">@m.HorasHectareasTrabajadas.ToString("N1")</td>
-                                <td class="num">@m.CostoAsociadoMaquinaria.ToString("N2")</td>
-                            </tr>
-                        }
-                        @if (_maquinaria.Count == 0)
-                        {
-                            <tr><td colspan="3" class="text-muted">Sin maquinaria registrada.</td></tr>
-                        }
-                    </tbody>
-                </table>
-            </div>
-
-            @if (!_esContratista)
-            {
-                <h5>Eventos que originaron la tarea <span class="small text-muted">(RF-17)</span></h5>
-                <div class="list-group mb-4">
-                    @foreach (var (v, e) in _origen)
+            <div class="card h-100">
+                <div class="card-header d-flex justify-content-between"><span>Costos</span><strong>@Dinero(t.CostoTotalCalculado)</strong></div>
+                <div class="card-body">
+                    <div class="row text-center mb-3">
+                        <div class="col"><div class="small text-muted">Mano de obra</div>@Dinero(t.CostoManoObraServicio)</div>
+                        <div class="col"><div class="small text-muted">Insumos</div>@Dinero(t.CostoInsumos)</div>
+                        <div class="col"><div class="small text-muted">Maquinaria</div>@Dinero(t.CostoMaquinaria)</div>
+                    </div>
+                    @if (_d.Insumos.Count > 0)
                     {
-                        <div class="list-group-item">
-                            <div class="d-flex justify-content-between">
-                                <a href="eventos/@e.IdEvento">@L.TipoEvento(e.IdTipoEvento)@(e.SubtipoAgente is null ? "" : ": " + e.SubtipoAgente)</a>
-                                <Badge Valor="e.EstadoResolucion" />
-                            </div>
-                            @if (v.SolucionoProblema is { } s)
-                            {
-                                <div class="small mt-1">
-                                    ¿Solucionó el problema? <Badge Valor="s" /> · comprobado el @Fecha(v.FechaHoraComprobacion)
-                                    por @L.Usuario(v.IdUsuarioEvaluador) · <strong>@v.TiempoTranscurridoHoras?.ToString("N0") h</strong>
-                                    (@((v.TiempoTranscurridoHoras ?? 0) / 24).ToString("N1") días) desde la ejecución
-                                </div>
-                                @if (!string.IsNullOrEmpty(v.ObservacionesResultado))
+                        <table class="table table-sm small">
+                            <thead><tr><th>Insumo</th><th class="text-end">Cantidad</th><th class="text-end">Dosis/ha</th><th class="text-end">Costo unit.</th><th class="text-end">Subtotal</th></tr></thead>
+                            <tbody>
+                                @foreach (var i in _d.Insumos)
                                 {
-                                    <div class="small text-muted">@v.ObservacionesResultado</div>
+                                    <tr><td>@i.Insumo <span class="text-muted">(@i.TipoInsumo)</span></td><td class="text-end">@Num(i.CantidadUtilizada) @i.UnidadMedida</td><td class="text-end">@Num(i.DosisPorHa, 3)</td><td class="text-end">@Dinero(i.CostoUnitarioMomento)</td><td class="text-end">@Dinero(i.CostoSubtotalInsumo)</td></tr>
                                 }
-                            }
-                            else if (_t.EstadoTarea == EstadoTarea.Realizada && PuedeGestionarAgronomia)
-                            {
-                                <button class="btn btn-sm btn-outline-primary mt-2" @onclick="() => AbrirEvaluacion(v)">Evaluar resultado</button>
-                            }
-                            else
-                            {
-                                <div class="small text-muted">Pendiente de evaluación (requiere tarea realizada).</div>
-                            }
-                        </div>
+                            </tbody>
+                        </table>
                     }
-                    @if (_origen.Count == 0)
+                    @if (_d.Maquinarias.Count > 0)
                     {
-                        <div class="list-group-item text-muted small">Tarea programada, no originada por eventos.</div>
+                        <table class="table table-sm small mb-0">
+                            <thead><tr><th>Maquinaria</th><th class="text-end">Trabajado</th><th class="text-end">Costo</th></tr></thead>
+                            <tbody>
+                                @foreach (var m in _d.Maquinarias)
+                                {
+                                    <tr><td>@m.Maquinaria <span class="text-muted">(@m.TipoMaquinaria)</span></td><td class="text-end">@Num(m.HorasHectareasTrabajadas) @UnidadesCobro.Texto(m.UnidadCobro)</td><td class="text-end">@Dinero(m.CostoAsociadoMaquinaria)</td></tr>
+                                }
+                            </tbody>
+                        </table>
+                    }
+                    @if (_d.Insumos.Count == 0 && _d.Maquinarias.Count == 0)
+                    {
+                        <span class="text-muted small">@(realizada ? "Sin insumos ni maquinaria registrados." : "Se completa al registrar la ejecución.")</span>
                     }
                 </div>
-            }
-
-            <h5>Fotografías</h5>
-            <div class="d-flex flex-wrap gap-3">
-                @foreach (var f in _fotos)
-                {
-                    <div class="card foto-evidencia">
-                        <img src="@f.UrlAlmacenamiento" class="card-img-top" alt="Fotografía" />
-                        <div class="card-body p-2 small text-muted">@L.Usuario(f.IdUsuarioAutor) · @Fecha(f.FechaHoraCaptura)</div>
-                    </div>
-                }
-                @if (_fotos.Count == 0)
-                {
-                    <div class="text-muted small">Sin fotografías. Se adjuntan desde la app móvil.</div>
-                }
             </div>
         </div>
     </div>
 
-    <Modal @bind-Visible="_mostrarEjecucion" Titulo="Registrar ejecución" Grande="true">
+    @if (_ejecucion is not null)
+    {
+        <div class="card mb-3 border-primary">
+            <div class="card-header bg-primary-subtle">Registrar ejecución (RF-16)</div>
+            <div class="card-body">
+                <EjecucionEditor Modelo="_ejecucion" SuperficieHa="_superficie" Ejecutores="_ejecutores" />
+                <Alertas Error="@_errorEjecucion" />
+                <div class="d-flex gap-2 mt-2">
+                    <button class="btn btn-primary" disabled="@Guardando" @onclick="ConfirmarEjecucionAsync">Confirmar ejecución</button>
+                    <button class="btn btn-secondary" @onclick="() => _ejecucion = null">Cancelar</button>
+                </div>
+            </div>
+        </div>
+    }
+
+    @if (!Sesion.EsContratista || _d.EventosOrigen.Count > 0)
+    {
+        <div class="card mb-3">
+            <div class="card-header">Eventos que atiende y evaluación de eficacia (RF-17)</div>
+            <div class="table-responsive">
+                <table class="table table-sm mb-0 align-middle">
+                    <thead><tr><th>Evento</th><th>Ocurrencia</th><th>Severidad</th><th>Resolución</th><th>¿Solucionó?</th><th>Tiempo realización → comprobación</th><th></th></tr></thead>
+                    <tbody>
+                        @foreach (var eo in _d.EventosOrigen)
+                        {
+                            <tr>
+                                <td>@if (Sesion.EsContratista) { @eo.TipoEvento } else { <a href="eventos/@eo.IdEvento">@eo.TipoEvento</a> } <div class="small text-muted">@eo.SubtipoAgente</div></td>
+                                <td>@Fecha(eo.FechaHoraOcurrencia)</td>
+                                <td><Badge Valor="@eo.Severidad" /></td>
+                                <td><Badge Valor="@eo.EstadoResolucion" /></td>
+                                <td>
+                                    @if (eo.SolucionoProblema is { } sp)
+                                    {
+                                        <Badge Valor="@sp" />
+                                        <div class="small text-muted">@eo.NombreEvaluador · @Fecha(eo.FechaHoraComprobacion)</div>
+                                        @if (eo.ObservacionesResultado is { } obs) { <div class="small">@obs</div> }
+                                    }
+                                    else { <span class="text-muted">Sin evaluar</span> }
+                                </td>
+                                <td>@Horas(eo.TiempoTranscurridoHoras)</td>
+                                <td class="text-end">
+                                    @if (realizada && Puede(Roles.Gestion))
+                                    {
+                                        <button class="btn btn-sm btn-outline-primary" @onclick="() => AbrirEvaluacion(eo.IdEvento)">@(eo.SolucionoProblema is null ? "Evaluar" : "Reevaluar")</button>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                        @if (_d.EventosOrigen.Count == 0) { <tr><td colspan="7" class="text-muted">Tarea preventiva o planificada (sin eventos de origen).</td></tr> }
+                    </tbody>
+                </table>
+            </div>
+            @if (_evaluacion is not null)
+            {
+                var ev = _d.EventosOrigen.FirstOrDefault(x => x.IdEvento == _evaluacion.IdEvento) ?? _d.EventosOrigen[0];
+                <div class="card-body border-top bg-light-subtle">
+                    <div class="fw-semibold mb-2">Evaluar: @ev.TipoEvento @ev.SubtipoAgente (@Fecha(ev.FechaHoraOcurrencia))</div>
+                    <div class="row g-2">
+                        <div class="col-md-5">
+                            <label class="form-label small mb-0">¿La tarea solucionó el problema? *</label>
+                            <div>
+                                @foreach (var r in ResultadosEvaluacion.Todos)
+                                {
+                                    var valor = r;
+                                    <div class="form-check form-check-inline">
+                                        <input class="form-check-input" type="radio" name="resultado" id="r-@valor" checked="@(_evaluacion.SolucionoProblema == valor)" @onchange="() => _evaluacion.SolucionoProblema = valor" />
+                                        <label class="form-check-label" for="r-@valor">@(valor == ResultadosEvaluacion.No ? "No" : valor)</label>
+                                    </div>
+                                }
+                            </div>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small mb-0">Fecha y hora de comprobación *</label>
+                            <InputFechaHora @bind-Value="_evaluacion.FechaHoraComprobacion" Clase="form-control-sm" HastaAhora />
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label small mb-0">Observaciones</label>
+                            <textarea class="form-control form-control-sm" rows="2" maxlength="4000" @bind="_evaluacion.Observaciones"></textarea>
+                        </div>
+                    </div>
+                    <div class="d-flex gap-2 mt-2">
+                        <button class="btn btn-sm btn-primary" disabled="@(Guardando || _evaluacion.FechaHoraComprobacion is null)" @onclick="EvaluarAsync">Guardar evaluación</button>
+                        <button class="btn btn-sm btn-secondary" @onclick="() => _evaluacion = null">Cancelar</button>
+                    </div>
+                </div>
+            }
+            @if (_ultimaEvaluacion is { } ue)
+            {
+                <div class="card-body border-top small">
+                    Evaluación registrada: <Badge Valor="@ue.SolucionoProblema" /> ·
+                    tiempo desde la realización <strong>@Horas(ue.TiempoTranscurridoHoras)</strong> ·
+                    desde la detección del evento <strong>@Horas(ue.HorasDesdeDeteccion)</strong> ·
+                    el evento quedó <Badge Valor="@ue.EstadoResolucionEvento" />
+                </div>
+            }
+        </div>
+    }
+
+    <div class="card mb-3">
+        <div class="card-header">Evidencia fotográfica (@_d.Fotografias.Count)</div>
+        <div class="card-body">
+            <Fotografias Fotos="_d.Fotografias" IdTarea="t.IdTarea" PuedeSubir="vigente && PuedeEjecutar(t)" UbicacionSugerida="_centroPotrero" Subida="RecargarAsync" />
+        </div>
+    </div>
+
+    @if (_d.VersionesAnteriores.Count > 0)
+    {
+        <div class="card mb-3">
+            <div class="card-header">Versiones anteriores (correcciones)</div>
+            <ul class="list-group list-group-flush">
+                @foreach (var v in _d.VersionesAnteriores) { <li class="list-group-item"><a class="font-monospace" href="tareas/@v">@v</a></li> }
+            </ul>
+        </div>
+    }
+
+    <HistorialAuditoria Entidad="tarea" IdRegistro="t.IdTarea" />
+
+    <Modal Visible="_asignacion" VisibleChanged="(bool v) => _asignacion = v" Titulo="Asignar tarea">
         <ChildContent>
-            <div class="row">
-                <div class="col-md-6 mb-3">
-                    <label class="form-label">Inicio *</label>
-                    <input type="datetime-local" class="form-control" @bind="_ej.Inicio" />
-                </div>
-                <div class="col-md-6 mb-3">
-                    <label class="form-label">Fin *</label>
-                    <input type="datetime-local" class="form-control" @bind="_ej.Fin" />
-                </div>
+            <div class="mb-3">
+                <label class="form-label">Ejecutor *</label>
+                <select class="form-select" @bind="_asignarA">
+                    <option value="@Guid.Empty">Seleccione…</option>
+                    @foreach (var u in _ejecutores) { <option value="@u.IdUsuario">@u.NombreCompleto (@u.Rol.Texto())</option> }
+                </select>
+                <div class="form-text">Ingenieros y operarios deben ser responsables vigentes del establecimiento; los contratistas sólo verán esta tarea.</div>
             </div>
-
-            <h6>Insumos</h6>
-            @foreach (var fila in _ej.Insumos)
-            {
-                <div class="row g-2 mb-2 align-items-end">
-                    <div class="col-md-5">
-                        <select class="form-select form-select-sm" value="@fila.IdInsumo" @onchange="e => ElegirInsumo(fila, e.Value?.ToString())">
-                            <option value="">Insumo…</option>
-                            @foreach (var i in L.Catalogo(Catalogos.Insumos))
-                            {
-                                <option value="@i.Id">@i.Nombre (@i.UnidadMedida)</option>
-                            }
-                        </select>
-                    </div>
-                    <div class="col-md-2"><input type="number" step="any" class="form-control form-control-sm" placeholder="Cantidad" @bind="fila.Cantidad" /></div>
-                    <div class="col-md-2"><input type="number" step="any" class="form-control form-control-sm" placeholder="US$/u" @bind="fila.Unitario" /></div>
-                    <div class="col-md-2 small text-end">US$ @(((decimal)fila.Cantidad * fila.Unitario).ToString("N2"))</div>
-                    <div class="col-md-1"><button class="btn btn-sm btn-link text-danger" @onclick="() => _ej.Insumos.Remove(fila)">✕</button></div>
-                </div>
-            }
-            <button class="btn btn-sm btn-outline-secondary mb-3" @onclick="() => _ej.Insumos.Add(new())">+ Insumo</button>
-
-            <h6>Maquinaria</h6>
-            @foreach (var fila in _ej.Maquinas)
-            {
-                <div class="row g-2 mb-2 align-items-end">
-                    <div class="col-md-5">
-                        <select class="form-select form-select-sm" value="@fila.IdMaquinaria" @onchange="e => ElegirMaquina(fila, e.Value?.ToString())">
-                            <option value="">Equipo…</option>
-                            @foreach (var m in L.Catalogo(Catalogos.Maquinaria))
-                            {
-                                <option value="@m.Id">@m.Nombre (US$/@m.UnidadMedida @m.CostoReferencia)</option>
-                            }
-                        </select>
-                    </div>
-                    <div class="col-md-2"><input type="number" step="any" class="form-control form-control-sm" placeholder="h o ha" @bind="fila.Cantidad" /></div>
-                    <div class="col-md-2"><input type="number" step="any" class="form-control form-control-sm" placeholder="Costo" @bind="fila.Costo" /></div>
-                    <div class="col-md-2"></div>
-                    <div class="col-md-1"><button class="btn btn-sm btn-link text-danger" @onclick="() => _ej.Maquinas.Remove(fila)">✕</button></div>
-                </div>
-            }
-            <button class="btn btn-sm btn-outline-secondary mb-3" @onclick="() => _ej.Maquinas.Add(new())">+ Maquinaria</button>
-
-            <div class="row">
-                <div class="col-md-6">
-                    <label class="form-label">@(_t.EsContratista ? "Tarifa del servicio (US$)" : "Costo de mano de obra (US$)")</label>
-                    <input type="number" step="any" class="form-control" @bind="_ej.ManoObra" />
-                </div>
+            <div class="mb-2">
+                <label class="form-label">Fecha programada</label>
+                <input type="date" class="form-control" @bind="_fechaAsignacion" />
             </div>
-            <div class="form-text">Los precios se sugieren del tarifario; el control de stock queda pendiente de definición (Sección 8 A.2).</div>
-            @if (_errorEj is not null)
-            {
-                <div class="text-danger small mt-2">@_errorEj</div>
-            }
         </ChildContent>
         <Pie>
-            <button class="btn btn-secondary" @onclick="() => _mostrarEjecucion = false">Cancelar</button>
-            <button class="btn btn-success" @onclick="GuardarEjecucion" disabled="@Guardando">Marcar como realizada</button>
+            <button class="btn btn-secondary" @onclick="() => _asignacion = false">Cancelar</button>
+            <button class="btn btn-primary" disabled="@(Guardando || _asignarA == Guid.Empty)" @onclick="AsignarAsync">Asignar</button>
         </Pie>
     </Modal>
 
-    <Modal @bind-Visible="_mostrarEval" Titulo="Evaluar efectividad">
+    <Modal Visible="_vinculo" VisibleChanged="(bool v) => _vinculo = v" Titulo="Vincular eventos de la campaña" Grande>
         <ChildContent>
-            <label class="form-label">¿La tarea solucionó el problema?</label>
-            <div class="mb-3">
-                @foreach (var s in Enum.GetValues<SolucionoProblema>())
-                {
-                    <div class="form-check form-check-inline">
-                        <input class="form-check-input" type="radio" name="sol" id="sol-@s" checked="@(_eval.SolucionoProblema == s)" @onchange="() => _eval.SolucionoProblema = s" />
-                        <label class="form-check-label" for="sol-@s">@s.Texto()</label>
-                    </div>
-                }
-            </div>
-            <div class="mb-3">
-                <label class="form-label">Fecha y hora de comprobación</label>
-                <input type="datetime-local" class="form-control" @bind="_evalFecha" />
-                @if (_t.FechaHoraRealizacion is { } r)
-                {
-                    <div class="form-text">Tiempo transcurrido desde la ejecución: @(((_evalFecha - r.LocalDateTime).TotalHours).ToString("N0")) h (lo calcula el servidor).</div>
-                }
-            </div>
-            <div class="mb-3">
-                <label class="form-label">Observaciones técnicas</label>
-                <textarea class="form-control" rows="3" @bind="_eval.ObservacionesResultado"></textarea>
-            </div>
+            @if (_candidatos.Count == 0)
+            {
+                <p class="text-muted">No hay otros eventos vigentes en la campaña para vincular.</p>
+            }
+            @foreach (var ev in _candidatos)
+            {
+                var id = ev.IdEvento;
+                <div class="form-check">
+                    <input class="form-check-input" type="checkbox" id="vin-@id" checked="@_seleccion.Contains(id)" @onchange="e => { if (e.Value is true) _seleccion.Add(id); else _seleccion.Remove(id); }" />
+                    <label class="form-check-label" for="vin-@id">@Fecha(ev.FechaHoraOcurrencia) · <strong>@ev.TipoEvento</strong> @ev.SubtipoAgente <Badge Valor="@ev.Severidad" /> <Badge Valor="@ev.EstadoResolucion" /></label>
+                </div>
+            }
         </ChildContent>
         <Pie>
-            <button class="btn btn-secondary" @onclick="() => _mostrarEval = false">Cancelar</button>
-            <button class="btn btn-primary" @onclick="GuardarEvaluacion" disabled="@Guardando">Guardar evaluación</button>
+            <button class="btn btn-secondary" @onclick="() => _vinculo = false">Cancelar</button>
+            <button class="btn btn-primary" disabled="@(Guardando || _seleccion.Count == 0)" @onclick="VincularAsync">Vincular (@_seleccion.Count)</button>
+        </Pie>
+    </Modal>
+
+    <Modal Visible="_confirmar is not null" VisibleChanged="(bool _) => _confirmar = null" Titulo="@(_confirmar == Confirmacion.Anular ? "Anular tarea" : "Cancelar tarea")">
+        <ChildContent>
+            @if (_confirmar == Confirmacion.Anular)
+            {
+                <p>La tarea quedará <strong>inactiva</strong> (baja lógica) y sus costos dejarán de sumarse a la campaña. Para corregir datos use <em>Corregir</em>. ¿Anular?</p>
+            }
+            else
+            {
+                <p>La tarea pasará a estado <strong>Cancelada</strong> (no se realizará). Su historia se conserva. ¿Continuar?</p>
+            }
+        </ChildContent>
+        <Pie>
+            <button class="btn btn-secondary" @onclick="() => _confirmar = null">Volver</button>
+            <button class="btn btn-danger" disabled="@Guardando" @onclick="ConfirmarAsync">Confirmar</button>
         </Pie>
     </Modal>
 }
 
 @code {
+    private enum Confirmacion { Cancelar, Anular }
+
     [Parameter] public Guid Id { get; set; }
+    [SupplyParameterFromQuery(Name = "evaluar")] public Guid? EvaluarEvento { get; set; }
 
-    private Tarea? _t;
-    private bool _esContratista;
-    private List<TareaInsumo> _insumos = [];
-    private List<TareaMaquinaria> _maquinaria = [];
-    private List<Fotografia> _fotos = [];
-    private List<(EventoTarea, Evento)> _origen = [];
+    private TareaDetalleResponse? _d;
+    private List<UsuarioResponse> _ejecutores = [];
+    private CoordenadaDto? _centroPotrero;
+    private double _superficie;
 
-    private bool _mostrarEjecucion, _mostrarEval;
-    private Ejecucion _ej = new();
-    private string? _errorEj;
-    private EventoTarea? _vinculoEval;
-    private EvaluacionRequest _eval = new();
-    private DateTime _evalFecha = DateTime.Now;
-
-    private bool PuedeEjecutar => _t is { EstadoTarea: EstadoTarea.Pendiente or EstadoTarea.EnEjecucion }
-                                  && (_t.IdUsuarioEjecutor == Sesion.Usuario!.IdUsuario || PuedeGestionarAgronomia);
+    private RegistrarEjecucionRequest? _ejecucion;
+    private string? _errorEjecucion;
+    private bool _asignacion, _vinculo;
+    private Guid _asignarA;
+    private DateOnly? _fechaAsignacion;
+    private List<EventoResponse> _candidatos = [];
+    private readonly HashSet<Guid> _seleccion = [];
+    private RegistrarEvaluacionRequest? _evaluacion;
+    private EvaluacionResponse? _ultimaEvaluacion;
+    private Confirmacion? _confirmar;
+    private bool _evaluacionInicialAbierta;
 
     protected override async Task CargarAsync()
     {
-        _esContratista = Sesion.Usuario!.Roles is [Rol.Contratista];
-        _t = await Api.ObtenerAsync<Tarea>(Id);
-        var ins = Api.ListarAsync<TareaInsumo>(("IdTarea", Id), ("Estado", EstadoRegistro.Activo));
-        var maq = Api.ListarAsync<TareaMaquinaria>(("IdTarea", Id), ("Estado", EstadoRegistro.Activo));
-        var fot = Api.ListarAsync<Fotografia>(("IdTarea", Id));
-        var vin = Api.ListarAsync<EventoTarea>(("IdTarea", Id), ("Estado", EstadoRegistro.Activo));
-        await Task.WhenAll(ins, maq, fot, vin);
-        (_insumos, _maquinaria, _fotos) = (ins.Result, maq.Result, fot.Result);
-        if (!_esContratista)
+        _d = await Api.TareaAsync(Id);
+        var t = _d.Tarea;
+        if (!Sesion.EsContratista)
         {
-            var eventos = await Task.WhenAll(vin.Result.Select(v => Api.ObtenerAsync<Evento>(v.IdEvento)));
-            _origen = vin.Result.Zip(eventos).ToList();
+            try
+            {
+                var p = await Api.PotreroAsync(t.IdPotrero);
+                _centroPotrero = Geo.Centro(p.PoligonoLimites);
+                _superficie = p.SuperficieHa;
+            }
+            catch (ApiException) { }
+            if (_ejecutores.Count == 0) _ejecutores = await L.EjecutoresAsync(t.IdEstablecimiento);
+        }
+        if (!_evaluacionInicialAbierta && EvaluarEvento is { } ev && t.EstadoTarea == EstadosTarea.Realizada && _d.EventosOrigen.Any(x => x.IdEvento == ev))
+        {
+            _evaluacionInicialAbierta = true;
+            AbrirEvaluacion(ev);
         }
     }
 
-    // ---------- Ejecución (RF-16 / HU-06) ----------
+    /// <summary>Reglas de la API: gestión registra en nombre de otros; el ejecutor asignado; un operario toma una tarea sin asignar.</summary>
+    private bool PuedeEjecutar(TareaResponse t) =>
+        Puede(Roles.Gestion)
+        || (Puede(Rol.Operario, Rol.Contratista) && t.IdUsuarioEjecutor == Sesion.IdUsuario)
+        || (Puede(Rol.Operario) && t.IdUsuarioEjecutor is null);
 
     private void AbrirEjecucion()
     {
-        var ahora = DateTime.Now;
-        _ej = new Ejecucion
-        {
-            Inicio = ahora.AddHours(-4), Fin = ahora,
-            ManoObra = _t!.CostoManoObraServicio,
-            Insumos = _insumos.Select(i => new FilaInsumo { IdInsumo = i.IdInsumo, Cantidad = i.CantidadUtilizada, Unitario = i.CostoUnitarioMomento }).ToList(),
-            Maquinas = _maquinaria.Select(m => new FilaMaquina { IdMaquinaria = m.IdMaquinaria, Cantidad = m.HorasHectareasTrabajadas, Costo = m.CostoAsociadoMaquinaria }).ToList()
-        };
-        _errorEj = null;
-        _mostrarEjecucion = true;
+        _errorEjecucion = null;
+        _ejecucion = new RegistrarEjecucionRequest { FechaHoraRealizacion = Hora.AhoraMinutos };
     }
 
-    private void ElegirInsumo(FilaInsumo f, string? id)
+    private async Task ConfirmarEjecucionAsync()
     {
-        f.IdInsumo = id ?? "";
-        f.Unitario = L.Catalogo(Catalogos.Insumos).FirstOrDefault(i => i.Id == id)?.CostoReferencia ?? 0;
-    }
-
-    private void ElegirMaquina(FilaMaquina f, string? id)
-    {
-        f.IdMaquinaria = id ?? "";
-        if (f.Cantidad == 0) f.Cantidad = L.Potreros.GetValueOrDefault(_t!.IdPotrero)?.SuperficieHa ?? 0;
-        f.Costo = (decimal)f.Cantidad * (L.Catalogo(Catalogos.Maquinaria).FirstOrDefault(m => m.Id == id)?.CostoReferencia ?? 0);
-    }
-
-    private async Task GuardarEjecucion()
-    {
-        _errorEj = _ej.Fin < _ej.Inicio ? "El fin no puede ser anterior al inicio."
-            : _ej.Fin > DateTime.Now.AddMinutes(5) ? "La fecha de realización no puede ser futura."
-            : _ej.Insumos.Any(i => i.IdInsumo == "" || i.Cantidad <= 0) ? "Complete insumo y cantidad en todas las filas."
-            : _ej.Maquinas.Any(m => m.IdMaquinaria == "") ? "Seleccione el equipo en todas las filas de maquinaria."
-            : null;
-        if (_errorEj is not null) return;
-
-        var ha = L.Potreros.GetValueOrDefault(_t!.IdPotrero)?.SuperficieHa ?? 0;
-        var ok = await GuardarAsync(async () =>
+        if (EjecucionEditor.Validar(_ejecucion!) is { } msg)
         {
-            // Las líneas previas se dan de baja lógica y se registran las definitivas.
-            foreach (var i in _insumos) await Api.DesactivarAsync<TareaInsumo>(i.IdTareaInsumo);
-            foreach (var m in _maquinaria) await Api.DesactivarAsync<TareaMaquinaria>(m.IdTareaMaquinaria);
-            foreach (var f in _ej.Insumos)
-                await Api.CrearAsync(new TareaInsumo
-                {
-                    IdTarea = Id, IdInsumo = f.IdInsumo, CantidadUtilizada = f.Cantidad, CostoUnitarioMomento = f.Unitario,
-                    UnidadMedida = L.Catalogo(Catalogos.Insumos).FirstOrDefault(x => x.Id == f.IdInsumo)?.UnidadMedida ?? "",
-                    DosisPorHa = ha > 0 ? Math.Round(f.Cantidad / ha, 3) : null
-                });
-            foreach (var f in _ej.Maquinas)
-                await Api.CrearAsync(new TareaMaquinaria
-                {
-                    IdTarea = Id, IdMaquinaria = f.IdMaquinaria, HorasHectareasTrabajadas = f.Cantidad, CostoAsociadoMaquinaria = f.Costo
-                });
-
-            var t = await Api.ObtenerAsync<Tarea>(Id);
-            t.FechaHoraInicio = new DateTimeOffset(_ej.Inicio);
-            t.FechaHoraRealizacion = new DateTimeOffset(_ej.Fin);
-            t.CostoManoObraServicio = _ej.ManoObra;
-            t.EstadoTarea = EstadoTarea.Realizada;
-            if (t.IdUsuarioEjecutor is null) t.IdUsuarioEjecutor = Sesion.Usuario!.IdUsuario;
-            await Api.ActualizarAsync(t);
-        }, "Ejecución registrada. El costo se sumó a la campaña.");
-
-        if (ok)
+            _errorEjecucion = msg;
+            return;
+        }
+        if (await GuardarAsync(() => Api.RegistrarEjecucionAsync(Id, _ejecucion!), "Ejecución registrada. Los eventos de origen pasaron a «En Tratamiento»."))
         {
-            _mostrarEjecucion = false;
+            _ejecucion = null;
             await RecargarAsync();
+        }
+        else
+        {
+            _errorEjecucion = Error;
+            Error = null;
         }
     }
 
-    private async Task Cancelar()
+    private void AbrirAsignacion()
     {
-        var t = await Api.ObtenerAsync<Tarea>(Id);
-        t.EstadoTarea = EstadoTarea.Cancelada;
-        if (await GuardarAsync(() => Api.ActualizarAsync(t), "Tarea cancelada."))
+        _asignarA = _d!.Tarea.IdUsuarioEjecutor ?? Guid.Empty;
+        _fechaAsignacion = _d.Tarea.FechaProgramada;
+        _asignacion = true;
+    }
+
+    private async Task AsignarAsync()
+    {
+        _asignacion = false;
+        if (await GuardarAsync(() => Api.AsignarTareaAsync(Id, new AsignarTareaRequest(_asignarA, _fechaAsignacion)), "Tarea asignada."))
             await RecargarAsync();
     }
 
-    // ---------- Evaluación (RF-17 / HU-07) ----------
-
-    private void AbrirEvaluacion(EventoTarea v)
+    private async Task AbrirVinculo()
     {
-        _vinculoEval = v;
-        _eval = new EvaluacionRequest();
-        _evalFecha = DateTime.Now;
-        _mostrarEval = true;
-    }
-
-    private async Task GuardarEvaluacion()
-    {
-        _eval.FechaHoraComprobacion = new DateTimeOffset(_evalFecha);
-        if (await GuardarAsync(() => Api.RegistrarEvaluacionAsync(_vinculoEval!.IdEventoTarea, _eval), "Evaluación registrada."))
+        _seleccion.Clear();
+        await EjecutarAsync(async () =>
         {
-            _mostrarEval = false;
+            var vinculados = _d!.EventosOrigen.Select(e => e.IdEvento).ToHashSet();
+            _candidatos = (await Api.TodosLosEventosAsync(new FiltroEventos { IdCampana = _d.Tarea.IdCampana }))
+                .Where(e => !vinculados.Contains(e.IdEvento))
+                .OrderByDescending(e => e.FechaHoraOcurrencia)
+                .ToList();
+            _vinculo = true;
+        });
+    }
+
+    private async Task VincularAsync()
+    {
+        _vinculo = false;
+        if (await GuardarAsync(() => Api.VincularEventosAsync(Id, _seleccion.ToList()), $"{_seleccion.Count} evento(s) vinculado(s)."))
             await RecargarAsync();
+    }
+
+    private void AbrirEvaluacion(Guid idEvento)
+    {
+        _ultimaEvaluacion = null;
+        _evaluacion = new RegistrarEvaluacionRequest { IdEvento = idEvento };
+    }
+
+    private async Task EvaluarAsync()
+    {
+        var solicitud = _evaluacion!;
+        solicitud.Observaciones = string.IsNullOrWhiteSpace(solicitud.Observaciones) ? null : solicitud.Observaciones.Trim();
+        EvaluacionResponse? r = null;
+        if (await GuardarAsync(async () => r = await Api.EvaluarTareaAsync(Id, solicitud), "Evaluación registrada."))
+        {
+            _evaluacion = null;
+            await RecargarAsync();
+            _ultimaEvaluacion = r;
         }
     }
 
-    private class Ejecucion
+    private async Task ConfirmarAsync()
     {
-        public DateTime Inicio { get; set; }
-        public DateTime Fin { get; set; }
-        public decimal ManoObra { get; set; }
-        public List<FilaInsumo> Insumos { get; set; } = [];
-        public List<FilaMaquina> Maquinas { get; set; } = [];
-    }
-
-    private class FilaInsumo
-    {
-        public string IdInsumo { get; set; } = "";
-        public double Cantidad { get; set; }
-        public decimal Unitario { get; set; }
-    }
-
-    private class FilaMaquina
-    {
-        public string IdMaquinaria { get; set; } = "";
-        public double Cantidad { get; set; }
-        public decimal Costo { get; set; }
+        var accion = _confirmar;
+        _confirmar = null;
+        var ok = accion == Confirmacion.Anular
+            ? await GuardarAsync(() => Api.AnularTareaAsync(Id), "Tarea anulada.")
+            : await GuardarAsync(() => Api.CancelarTareaAsync(Id), "Tarea cancelada.");
+        if (ok) await RecargarAsync();
     }
 }

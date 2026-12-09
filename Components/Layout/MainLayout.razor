@@ -1,8 +1,7 @@
-﻿@inherits LayoutComponentBase
+@inherits LayoutComponentBase
 @implements IDisposable
 @inject SessionState Sesion
-@inject ISigaApi Api
-@inject Lookup L
+@inject SigaApi Api
 @inject NavigationManager Nav
 
 @if (!_listo)
@@ -12,34 +11,38 @@
 else if (Sesion.Autenticado)
 {
     <div class="page">
-        <div class="sidebar">
+        <div class="sidebar d-print-none">
             <NavMenu />
         </div>
 
         <main>
-            <div class="top-row px-4 gap-3">
-                @if (Sesion.EsSuperAdmin)
+            <div class="top-row px-4 gap-3 d-print-none">
+                @if (Sesion.Perfil!.NombreEmpresa is { } empresa)
                 {
-                    <div class="d-flex align-items-center gap-2 me-auto">
-                        <label class="small text-muted text-nowrap" for="empresaActiva">Empresa:</label>
-                        <select id="empresaActiva" class="form-select form-select-sm" value="@Sesion.IdEmpresaActiva" @onchange="CambiarEmpresa">
-                            <option value="">— Todas (vista global) —</option>
-                            @foreach (var e in _empresas)
-                            {
-                                <option value="@e.IdEmpresa">@e.RazonSocial</option>
-                            }
-                        </select>
-                    </div>
+                    <span class="me-auto small text-muted">@empresa</span>
                 }
-                <div class="text-end small lh-sm">
-                    <div class="fw-semibold">@Sesion.Usuario!.NombreCompleto</div>
-                    <div class="text-muted">@string.Join(" · ", Sesion.Usuario.Roles.Select(r => r.Texto()))</div>
-                </div>
+                else
+                {
+                    <span class="me-auto small text-muted">Vista global (todas las empresas)</span>
+                }
+                <a class="text-end small lh-sm text-decoration-none text-body" href="perfil" title="Mi perfil y contraseña">
+                    <div class="fw-semibold">@Sesion.Nombre</div>
+                    <div class="text-muted">@Sesion.Rol!.Value.Texto()</div>
+                </a>
                 <button class="btn btn-sm btn-outline-secondary" @onclick="Salir">Salir</button>
             </div>
 
             <article class="content px-4 pb-5">
-                @Body
+                <ErrorBoundary @ref="_limite">
+                    <ChildContent>@Body</ChildContent>
+                    <ErrorContent Context="ex">
+                        <div class="alert alert-danger mt-3">
+                            <strong>Ocurrió un error inesperado en esta pantalla.</strong>
+                            <div class="small">@ex.Message</div>
+                            <button class="btn btn-sm btn-outline-danger mt-2" @onclick="Recuperar">Reintentar</button>
+                        </div>
+                    </ErrorContent>
+                </ErrorBoundary>
             </article>
         </main>
     </div>
@@ -53,31 +56,38 @@ else if (Sesion.Autenticado)
 
 @code {
     private bool _listo;
-    private List<Empresa> _empresas = [];
+    private ErrorBoundary? _limite;
 
     protected override async Task OnInitializedAsync()
     {
         Sesion.Cambio += AlCambiarSesion;
+        Nav.LocationChanged += AlNavegar;
         await Sesion.RestaurarAsync();
         if (!Sesion.Autenticado)
         {
-            Nav.NavigateTo("/login?volver=" + Uri.EscapeDataString(Nav.ToBaseRelativePath(Nav.Uri)));
+            IrALogin();
             return;
         }
-        if (Sesion.EsSuperAdmin)
+        try
         {
-            try { _empresas = await Api.ListarAsync<Empresa>(); } catch (ApiException) { }
+            // Refresca rol, empresa y establecimientos permitidos (pueden haber cambiado desde el último ingreso).
+            await Sesion.EstablecerPerfilAsync(await Api.PerfilAsync());
+        }
+        catch (ApiException ex) when (ex.StatusCode is null)
+        {
+            // Sin conexión: se continúa con el perfil guardado; las pantallas mostrarán el error.
+        }
+        catch (ApiException)
+        {
+            await Sesion.CerrarAsync();
+            IrALogin();
+            return;
         }
         _listo = true;
     }
 
-    private async Task CambiarEmpresa(ChangeEventArgs e)
-    {
-        await Sesion.SeleccionarEmpresaAsync(Guid.TryParse(e.Value?.ToString(), out var id) ? id : null);
-        L.Invalidar();
-        Nav.NavigateTo("/", forceLoad: false);
-        Nav.Refresh();
-    }
+    private void IrALogin() =>
+        Nav.NavigateTo("login?volver=" + Uri.EscapeDataString(Nav.ToBaseRelativePath(Nav.Uri)));
 
     private async Task Salir()
     {
@@ -85,11 +95,19 @@ else if (Sesion.Autenticado)
         await Sesion.CerrarAsync();
     }
 
+    private void Recuperar() => _limite?.Recover();
+
+    private void AlNavegar(object? s, LocationChangedEventArgs e) => _limite?.Recover();
+
     private void AlCambiarSesion()
     {
-        if (!Sesion.Autenticado) InvokeAsync(() => Nav.NavigateTo("/login"));
+        if (!Sesion.Autenticado) InvokeAsync(() => Nav.NavigateTo("login"));
         else InvokeAsync(StateHasChanged);
     }
 
-    public void Dispose() => Sesion.Cambio -= AlCambiarSesion;
+    public void Dispose()
+    {
+        Sesion.Cambio -= AlCambiarSesion;
+        Nav.LocationChanged -= AlNavegar;
+    }
 }

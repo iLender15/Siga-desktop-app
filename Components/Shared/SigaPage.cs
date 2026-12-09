@@ -1,4 +1,7 @@
+using System.Globalization;
+using System.Text.Json;
 using Microsoft.AspNetCore.Components;
+using Microsoft.JSInterop;
 using siga_desktop.Models;
 using siga_desktop.Services;
 
@@ -10,10 +13,12 @@ namespace siga_desktop.Components.Shared;
 /// </summary>
 public abstract class SigaPage : ComponentBase
 {
-    [Inject] protected ISigaApi Api { get; set; } = default!;
+    [Inject] protected SigaApi Api { get; set; } = default!;
     [Inject] protected SessionState Sesion { get; set; } = default!;
     [Inject] protected Lookup L { get; set; } = default!;
     [Inject] protected NavigationManager Nav { get; set; } = default!;
+    [Inject] protected IJSRuntime JS { get; set; } = default!;
+    [Inject] protected Exportador Exportar { get; set; } = default!;
     [Inject] protected ILogger<SigaPage> Logger { get; set; } = default!;
 
     protected bool Cargando { get; set; } = true;
@@ -25,11 +30,7 @@ public abstract class SigaPage : ComponentBase
     {
         Cargando = true;
         Error = null;
-        await EjecutarAsync(async () =>
-        {
-            await L.CargarAsync();
-            await CargarAsync();
-        });
+        await EjecutarAsync(CargarAsync);
         Cargando = false;
     }
 
@@ -59,16 +60,16 @@ public abstract class SigaPage : ComponentBase
         catch (ApiException ex)
         {
             Error = ex.Message;
-            if (ex.StatusCode == 401) Nav.NavigateTo("/login");
+            if (ex.StatusCode == 401) Nav.NavigateTo("login");
         }
-        catch (HttpRequestException ex)
+        catch (JsonException ex)
         {
-            Logger.LogError(ex, "Error de red");
-            Error = "No se pudo conectar con el servidor de SIGA. Verifique su conexión.";
+            Logger.LogError(ex, "Respuesta inesperada de la API");
+            Error = "El servidor devolvió una respuesta inesperada.";
         }
-        catch (TaskCanceledException)
+        catch (JSDisconnectedException)
         {
-            Error = "El servidor tardó demasiado en responder.";
+            // El usuario cerró la pestaña durante la operación.
         }
         return false;
     }
@@ -83,10 +84,21 @@ public abstract class SigaPage : ComponentBase
 
     protected bool Puede(params Rol[] roles) => Sesion.TieneRol(roles);
 
-    protected bool PuedeGestionarEstructura => Puede(Rol.AdministradorGeneral, Rol.AdministradorEmpresa);
-    protected bool PuedeGestionarAgronomia => Puede(Rol.AdministradorGeneral, Rol.AdministradorEmpresa, Rol.IngenieroAgronomo);
+    protected Task ImprimirAsync() => JS.InvokeVoidAsync("siga.imprimir").AsTask();
 
-    protected static string Fecha(DateTimeOffset? d) => d?.ToLocalTime().ToString("dd/MM/yyyy HH:mm") ?? "—";
+    protected static readonly CultureInfo Uy = new("es-UY");
+
+    protected static string Fecha(DateTimeOffset? d) => d is { } v ? Hora.ALocal(v).ToString("dd/MM/yyyy HH:mm") : "—";
     protected static string Fecha(DateOnly? d) => d?.ToString("dd/MM/yyyy") ?? "—";
-    protected static string Dinero(decimal v) => $"US$ {v:N2}";
+    protected static string Dinero(decimal? v) => v is null ? "—" : string.Format(Uy, "US$ {0:N2}", v);
+    protected static string Num(double? v, int decimales = 2) => v?.ToString("N" + decimales, Uy) ?? "—";
+    protected static string Ha(double? v) => v is null ? "—" : $"{Num(v)} ha";
+    protected static string Horas(double? h) => h switch
+    {
+        null => "—",
+        < 48 => $"{Num(h, 1)} h",
+        _ => $"{Num(h / 24, 1)} días"
+    };
+
+    protected static string Corto(Guid id) => id.ToString()[..8];
 }

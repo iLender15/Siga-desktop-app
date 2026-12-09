@@ -1,0 +1,64 @@
+@inherits ReporteBase
+
+<Alertas Error="@Error" Exito="@Exito" />
+@if (Cargando && _r is null)
+{
+    <Spinner />
+}
+else if (_r is { } r)
+{
+    <div class="row g-3">
+        <div class="col-xl-7">
+            <Mapa Capas="_capas" Alto="520px" />
+            <div class="small text-muted mt-1">
+                Intensidad según @(r.Agrupacion == "celda" ? $"cantidad de eventos por celda de {r.TamanoCeldaMetros} m" : "eventos por hectárea del potrero"):
+                <span class="leyenda ms-2" style="background:#fff3e0"></span> baja
+                <span class="leyenda ms-2" style="background:#ef6c00"></span> media
+                <span class="leyenda ms-2" style="background:#b71c1c"></span> alta
+            </div>
+        </div>
+        <div class="col-xl-5">
+            <div class="d-flex justify-content-end mb-1 d-print-none">
+                <button class="btn btn-sm btn-outline-secondary" disabled="@Guardando" @onclick="CsvAsync">Exportar CSV</button>
+            </div>
+            @if (r.Potreros is { } pot)
+            {
+                <table class="table table-sm table-hover small">
+                    <thead><tr><th>Potrero</th><th class="text-end">Eventos</th><th class="text-end">Bio/Clim</th><th class="text-end">Ev./ha</th><th>Más frecuente</th></tr></thead>
+                    <tbody>
+                        @foreach (var p in pot.Items)
+                        {
+                            <tr>
+                                <td><a href="potreros/@p.IdPotrero">@p.Potrero</a><div class="text-muted">@p.Establecimiento</div></td>
+                                <td class="text-end fw-semibold">@p.CantidadEventos</td>
+                                <td class="text-end">@p.EventosBiologicos / @p.EventosClimaticos</td>
+                                <td class="text-end">@Num(p.EventosPorHectarea)</td>
+                                <td>@p.TipoMasFrecuente<div class="text-muted">último @Fecha(p.UltimoEvento)</div></td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+                <Paginador Pagina="pot.Pagina" TotalPaginas="pot.TotalPaginas" TotalItems="pot.TotalItems" IrA="IrAAsync" />
+            }
+            else if (r.Celdas is { } celdas)
+            {
+                <table class="table table-sm table-hover small">
+                    <thead><tr><th>Centro de celda</th><th class="text-end">Eventos</th><th class="text-end">Bio/Clim</th><th class="text-end">Potreros</th><th>Más frecuente</th></tr></thead>
+                    <tbody>
+                        @foreach (var c in celdas.Items)
+                        {
+                            <tr>
+                                <td class="font-monospace">@c.Latitud.ToString("F5"), @c.Longitud.ToString("F5")</td>
+                                <td class="text-end fw-semibold">@c.CantidadEventos</td>
+                                <td class="text-end">@c.EventosBiologicos / @c.EventosClimaticos</td>
+                                <td class="text-end">@c.PotrerosAfectados</td>
+                                <td>@c.TipoMasFrecuente</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+                <Paginador Pagina="celdas.Pagina" TotalPaginas="celdas.TotalPaginas" TotalItems="celdas.TotalItems" IrA="IrAAsync" />
+            }
+        </div>
+    </div>
+}

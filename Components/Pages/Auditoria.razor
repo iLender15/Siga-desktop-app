@@ -3,50 +3,63 @@
 
 <PageTitle>Auditoría · SIGA</PageTitle>
 
-<RoleGate Roles="[Rol.AdministradorGeneral, Rol.AdministradorEmpresa]">
-    <div class="encabezado">
-        <div>
-            <h1 class="mb-0">Bitácora de auditoría</h1>
-            <div class="text-muted small">RF-05 · Registro inmutable de altas, modificaciones y cambios de estado (generado por el servidor)</div>
-        </div>
+<RoleGate Permitidos="Roles.Administradores">
+    <div class="d-flex justify-content-between align-items-center mb-3">
+        <h1 class="h3 mb-0">Auditoría</h1>
+        <button class="btn btn-outline-secondary" disabled="@(_pagina.TotalItems == 0 || Guardando)" @onclick="ExportarAsync">Exportar CSV</button>
     </div>
+    <p class="text-muted small">Bitácora inmutable de altas, modificaciones, cambios de estado, bajas lógicas y sustituciones (RF-04, RF-05).</p>
 
-    <Alertas Error="@Error" />
-
-    <div class="row g-2 mb-3 align-items-end">
-        <div class="col-md-2">
-            <label class="form-label small">Entidad</label>
-            <select class="form-select form-select-sm" @bind="_f.Entidad">
+    <div class="row g-2 mb-3">
+        <div class="col-md-3">
+            <label class="form-label small mb-0">Entidad</label>
+            <select class="form-select" @bind="_filtro.Entidad">
                 <option value="">Todas</option>
-                @foreach (var e in _entidades)
+                @foreach (var e in AuditoriaFormato.Entidades)
                 {
-                    <option value="@e">@e</option>
+                    <option value="@e">@AuditoriaFormato.TextoEntidad(e)</option>
+                }
+            </select>
+        </div>
+        <div class="col-md-2">
+            <label class="form-label small mb-0">Acción</label>
+            <select class="form-select" @bind="_filtro.Accion">
+                <option value="">Todas</option>
+                @foreach (var a in AccionesAuditoria.Todas)
+                {
+                    <option value="@a">@AccionesAuditoria.Texto(a)</option>
                 }
             </select>
         </div>
         <div class="col-md-3">
-            <label class="form-label small">Usuario</label>
-            <select class="form-select form-select-sm" @bind="_usuario">
-                <option value="@Guid.Empty">Todos</option>
-                @foreach (var u in L.Usuarios.Values.OrderBy(u => u.NombreCompleto))
+            <label class="form-label small mb-0">Usuario</label>
+            <select class="form-select" @bind="_filtro.IdUsuario">
+                <option value="">Todos</option>
+                @foreach (var u in _usuarios)
                 {
                     <option value="@u.IdUsuario">@u.NombreCompleto</option>
                 }
             </select>
         </div>
         <div class="col-md-2">
-            <label class="form-label small">Desde</label>
-            <input type="date" class="form-control form-control-sm" @bind="_f.Desde" />
+            <label class="form-label small mb-0">Desde</label>
+            <input type="date" class="form-control" @bind="_filtro.Desde" />
         </div>
         <div class="col-md-2">
-            <label class="form-label small">Hasta</label>
-            <input type="date" class="form-control form-control-sm" @bind="_f.Hasta" />
+            <label class="form-label small mb-0">Hasta</label>
+            <input type="date" class="form-control" @bind="_filtro.Hasta" />
         </div>
-        <div class="col-md-3 d-flex gap-2">
-            <button class="btn btn-sm btn-primary" @onclick="Buscar">Buscar</button>
-            <button class="btn btn-sm btn-outline-secondary" disabled title="Pendiente">Exportar CSV</button>
+        <div class="col-md-5">
+            <label class="form-label small mb-0">ID de registro</label>
+            <input class="form-control font-monospace" placeholder="00000000-0000-0000-0000-000000000000" @bind="_idRegistro" />
+        </div>
+        <div class="col-md-7 d-flex align-items-end gap-2">
+            <button class="btn btn-primary" @onclick="() => IrAAsync(1)">Filtrar</button>
+            <button class="btn btn-outline-secondary" @onclick="LimpiarAsync">Limpiar</button>
         </div>
     </div>
+
+    <Alertas Error="@Error" Exito="@Exito" />
 
     @if (Cargando)
     {
@@ -54,98 +67,103 @@
     }
     else
     {
-        <div class="card">
-            <table class="table table-sm table-hover mb-0 align-middle">
-                <thead><tr><th>#</th><th>Fecha (servidor)</th><th>Usuario</th><th>Acción</th><th>Entidad</th><th>Registro</th><th>IP</th><th></th></tr></thead>
+        <div class="table-responsive">
+            <table class="table table-sm align-top">
+                <thead><tr><th>Fecha (servidor)</th><th>Usuario</th><th>Entidad</th><th>Acción</th><th>Cambios</th><th>IP / dispositivo</th></tr></thead>
                 <tbody>
                     @foreach (var a in _pagina.Items)
                     {
                         <tr>
-                            <td class="text-muted">@a.IdAuditoria</td>
-                            <td class="text-nowrap">@Fecha(a.FechaHoraServidor)</td>
-                            <td>@(a.IdUsuario == Guid.Empty ? "Sistema" : L.Usuario(a.IdUsuario))</td>
-                            <td><span class="badge text-bg-light border">@a.Accion</span></td>
-                            <td>@a.EntidadAfectada</td>
-                            <td><code class="small">@a.IdRegistroAfectado.ToString()[..8]</code></td>
+                            <td class="text-nowrap">@Hora.ALocal(a.FechaHoraServidor).ToString("dd/MM/yyyy HH:mm:ss")</td>
+                            <td>@a.NombreUsuario</td>
+                            <td>
+                                @AuditoriaFormato.TextoEntidad(a.EntidadAfectada)
+                                <div class="small font-monospace">
+                                    @if (AuditoriaFormato.Ruta(a.EntidadAfectada, a.IdRegistroAfectado) is { } ruta)
+                                    {
+                                        <a href="@ruta">@Corto(a.IdRegistroAfectado)</a>
+                                    }
+                                    else
+                                    {
+                                        <a href="javascript:void(0)" title="Ver todo el historial de este registro" @onclick="() => FiltrarRegistroAsync(a)">@Corto(a.IdRegistroAfectado)</a>
+                                    }
+                                </div>
+                            </td>
+                            <td><span class="badge text-bg-light border">@AccionesAuditoria.Texto(a.Accion)</span></td>
+                            <td class="small"><CambiosAuditoria Registro="a" Maximo="8" /></td>
                             <td class="small text-muted">@a.IpDispositivoOrigen</td>
-                            <td><button class="btn btn-sm btn-link p-0" @onclick="() => _detalle = a">Ver cambios</button></td>
                         </tr>
                     }
                     @if (_pagina.Items.Count == 0)
                     {
-                        <tr><td colspan="8" class="text-muted">Sin registros.</td></tr>
+                        <tr><td colspan="6" class="text-muted">Sin registros para los filtros indicados.</td></tr>
                     }
                 </tbody>
             </table>
         </div>
-        <div class="d-flex justify-content-between align-items-center mt-2 small">
-            <span class="text-muted">@_pagina.Total registros</span>
-            <div class="btn-group">
-                <button class="btn btn-sm btn-outline-secondary" disabled="@(_paginaActual == 1)" @onclick="() => IrA(_paginaActual - 1)">‹ Anterior</button>
-                <span class="btn btn-sm disabled">Página @_paginaActual de @TotalPaginas</span>
-                <button class="btn btn-sm btn-outline-secondary" disabled="@(_paginaActual >= TotalPaginas)" @onclick="() => IrA(_paginaActual + 1)">Siguiente ›</button>
-            </div>
-        </div>
+        <Paginador Pagina="_pagina.Pagina" TotalPaginas="_pagina.TotalPaginas" TotalItems="_pagina.TotalItems" IrA="IrAAsync" />
     }
-
-    <Modal Visible="_detalle is not null" VisibleChanged="(bool _) => _detalle = null" Titulo="Detalle del cambio" Grande="true">
-        @if (_detalle is not null)
-        {
-            <div class="small mb-2">@_detalle.Accion sobre @_detalle.EntidadAfectada <code>@_detalle.IdRegistroAfectado</code></div>
-            <div class="row g-2">
-                <div class="col-md-6">
-                    <div class="small fw-semibold">Valor anterior</div>
-                    <pre class="bg-light border rounded p-2 small" style="max-height:400px">@Formatear(_detalle.DatosAnterioresJson)</pre>
-                </div>
-                <div class="col-md-6">
-                    <div class="small fw-semibold">Valor nuevo</div>
-                    <pre class="bg-light border rounded p-2 small" style="max-height:400px">@Formatear(_detalle.DatosNuevosJson)</pre>
-                </div>
-            </div>
-        }
-    </Modal>
 </RoleGate>
 
 @code {
-    private const int Tamano = 25;
-    private readonly FiltroAuditoria _f = new();
-    private Guid _usuario;
-    private PaginaResultado<AuditoriaLog> _pagina = new();
-    private int _paginaActual = 1;
-    private AuditoriaLog? _detalle;
+    private FiltroAuditoria _filtro = new() { Tamano = 50 };
+    private string? _idRegistro;
+    private PaginaResultado<AuditoriaResponse> _pagina = PaginaResultado<AuditoriaResponse>.Vacia();
+    private List<UsuarioResponse> _usuarios = [];
 
-    private readonly string[] _entidades =
-    [
-        nameof(Empresa), nameof(Usuario), nameof(Establecimiento), nameof(ResponsableEstablecimiento), nameof(Potrero), nameof(Campana),
-        nameof(Evento), nameof(Fotografia), nameof(Tarea), nameof(EventoTarea), nameof(TareaInsumo), nameof(TareaMaquinaria)
-    ];
-
-    private int TotalPaginas => Math.Max(1, (int)Math.Ceiling(_pagina.Total / (double)Tamano));
-
-    protected override async Task CargarAsync() =>
-        _pagina = await Api.AuditoriaAsync(_f, _paginaActual, Tamano);
-
-    private async Task Buscar()
+    protected override async Task CargarAsync()
     {
-        _f.IdUsuario = _usuario == Guid.Empty ? null : _usuario;
-        _paginaActual = 1;
+        if (!Puede(Roles.Administradores)) return;
+        if (_usuarios.Count == 0) _usuarios = (await Api.TodosLosUsuariosAsync()).OrderBy(u => u.NombreCompleto).ToList();
+        _filtro.IdRegistro = Guid.TryParse(_idRegistro, out var g) ? g : null;
+        _pagina = await Api.AuditoriaAsync(_filtro);
+    }
+
+    private async Task IrAAsync(int p)
+    {
+        _filtro.Pagina = p;
         await RecargarAsync();
     }
 
-    private async Task IrA(int p)
+    private async Task LimpiarAsync()
     {
-        _paginaActual = p;
+        _filtro = new() { Tamano = 50 };
+        _idRegistro = null;
         await RecargarAsync();
     }
 
-    private static string Formatear(string? json)
+    private async Task FiltrarRegistroAsync(AuditoriaResponse a)
     {
-        if (string.IsNullOrEmpty(json)) return "—";
-        try
+        _filtro = new() { Tamano = 50, Entidad = a.EntidadAfectada };
+        _idRegistro = a.IdRegistroAfectado.ToString();
+        await RecargarAsync();
+    }
+
+    private async Task ExportarAsync()
+    {
+        await GuardarAsync(async () =>
         {
-            using var doc = System.Text.Json.JsonDocument.Parse(json);
-            return System.Text.Json.JsonSerializer.Serialize(doc, new System.Text.Json.JsonSerializerOptions { WriteIndented = true });
-        }
-        catch { return json; }
+            var filtro = new FiltroAuditoria
+            {
+                Entidad = _filtro.Entidad, Accion = _filtro.Accion, IdUsuario = _filtro.IdUsuario, IdRegistro = _filtro.IdRegistro,
+                Desde = _filtro.Desde, Hasta = _filtro.Hasta, Tamano = FiltroPaginado.TamanoMaximo
+            };
+            var filas = new List<AuditoriaResponse>();
+            for (var p = 1; filas.Count < 10_000; p++)
+            {
+                filtro.Pagina = p;
+                var pagina = await Api.AuditoriaAsync(filtro);
+                filas.AddRange(pagina.Items);
+                if (p >= pagina.TotalPaginas) break;
+            }
+            await Exportar.CsvAsync("auditoria", filas,
+                new Columna<AuditoriaResponse>("Fecha", a => a.FechaHoraServidor),
+                new("Usuario", a => a.NombreUsuario),
+                new("Entidad", a => AuditoriaFormato.TextoEntidad(a.EntidadAfectada)),
+                new("Id registro", a => a.IdRegistroAfectado),
+                new("Acción", a => AccionesAuditoria.Texto(a.Accion)),
+                new("Cambios", a => string.Join(" | ", AuditoriaFormato.Cambios(a).Select(c => $"{c.Campo}: {c.Antes} → {c.Despues}"))),
+                new("IP", a => a.IpDispositivoOrigen));
+        }, "Exportación generada.");
     }
 }

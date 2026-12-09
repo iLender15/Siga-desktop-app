@@ -3,129 +3,176 @@
 
 <PageTitle>Evento · SIGA</PageTitle>
 
+<nav aria-label="breadcrumb"><ol class="breadcrumb">
+    <li class="breadcrumb-item"><a href="eventos">Eventos</a></li>
+    @if (_d?.Evento is { } h)
+    {
+        <li class="breadcrumb-item"><a href="campanas/@h.IdCampana">@h.NombreCampana</a></li>
+    }
+    <li class="breadcrumb-item active">Evento @Corto(Id)</li>
+</ol></nav>
+
 <Alertas Error="@Error" Exito="@Exito" />
 
 @if (Cargando)
 {
     <Spinner />
 }
-else if (_e is not null)
+else if (_d is { Evento: var e })
 {
-    <div class="migas">
-        <a href="eventos">Eventos</a> /
-        <a href="campanas/@_e.IdCampana">@L.Campana(_e.IdCampana)</a> /
-    </div>
-    <div class="encabezado">
+    var vigente = e.EstadoRegistro == EstadosRegistro.Activo;
+
+    @if (e.EstadoRegistro == EstadosRegistro.Sustituido)
+    {
+        <div class="alert alert-warning">
+            Esta es una versión <strong>sustituida</strong> del evento (corrección HU-08).
+            @if (e.IdRegistroSustituto is { } nuevo) { <a href="eventos/@nuevo">Ver la versión vigente</a> }
+        </div>
+    }
+    else if (e.EstadoRegistro == EstadosRegistro.Inactivo)
+    {
+        <div class="alert alert-secondary">Este evento fue <strong>anulado</strong>. Se conserva por trazabilidad.</div>
+    }
+
+    <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
         <div>
-            <h1 class="mb-0">@L.TipoEvento(_e.IdTipoEvento)@(_e.SubtipoAgente is null ? "" : ": " + _e.SubtipoAgente)</h1>
-            <div class="d-flex gap-2 align-items-center mt-1">
-                <Badge Valor="_e.Severidad" /> <Badge Valor="_e.EstadoResolucion" />
-                <span class="text-muted small">@L.Potrero(_e.IdPotrero) · @L.EstablecimientoDePotrero(_e.IdPotrero)</span>
+            <h1 class="h3 mb-1">@e.TipoEvento @if (e.SubtipoAgente is { } s) { <span class="text-muted">· @s</span> }</h1>
+            <div class="d-flex flex-wrap gap-1 align-items-center">
+                <Badge Valor="@e.CategoriaEvento" /> <Badge Valor="@e.Severidad" /> <Badge Valor="@e.EstadoResolucion" />
+                @if (!vigente) { <Badge Valor="@e.EstadoRegistro" /> }
             </div>
         </div>
-        @if (PuedeGestionarAgronomia)
+        @if (vigente)
         {
-            <div class="d-flex gap-2">
-                <a class="btn btn-primary" href="tareas/nueva?campana=@_e.IdCampana&evento=@_e.IdEvento">+ Crear tarea de respuesta</a>
-                <button class="btn btn-outline-secondary" @onclick="() => _sustituir = true">Corregir / sustituir</button>
+            <div class="d-flex flex-wrap gap-2 d-print-none">
+                @if (Puede(Roles.PersonalEmpresa))
+                {
+                    <a class="btn btn-primary" href="tareas/nueva?evento=@e.IdEvento">Crear tarea de tratamiento</a>
+                }
+                @if (Puede(Roles.Gestion))
+                {
+                    <a class="btn btn-outline-secondary" href="eventos/@e.IdEvento/sustituir">Corregir</a>
+                    <button class="btn btn-outline-danger" @onclick="() => _anular = true">Anular</button>
+                }
             </div>
         }
     </div>
 
-    <div class="row g-4">
-        <div class="col-lg-5">
-            <div class="card mb-4">
-                <div class="card-header"><strong>Detalle</strong></div>
+    <div class="row g-3">
+        <div class="col-lg-6">
+            <div class="card mb-3">
                 <div class="card-body">
-                    <p>@_e.Descripcion</p>
-                    <dl class="row small mb-0">
-                        <dt class="col-5">Ocurrencia</dt><dd class="col-7">@Fecha(_e.FechaHoraOcurrencia)</dd>
-                        <dt class="col-5">Sincronizado</dt><dd class="col-7">@Fecha(_e.FechaHoraSincronizacion)</dd>
-                        <dt class="col-5">Registró</dt><dd class="col-7">@L.Usuario(_e.IdUsuarioRegistro)</dd>
-                        <dt class="col-5">Ubicación GPS</dt><dd class="col-7">@Coordenadas(_e.Latitud, _e.Longitud)</dd>
-                        <dt class="col-5">ID (UUID)</dt><dd class="col-7"><code class="small">@_e.IdEvento</code></dd>
+                    <dl class="row mb-0">
+                        <dt class="col-sm-4">Ubicación</dt>
+                        <dd class="col-sm-8"><a href="establecimientos/@e.IdEstablecimiento">@e.NombreEstablecimiento</a> › <a href="potreros/@e.IdPotrero">@e.NombrePotrero</a></dd>
+                        <dt class="col-sm-4">Campaña</dt>
+                        <dd class="col-sm-8"><a href="campanas/@e.IdCampana">@e.NombreCampana</a></dd>
+                        <dt class="col-sm-4">Ocurrencia</dt>
+                        <dd class="col-sm-8">@Fecha(e.FechaHoraOcurrencia)</dd>
+                        <dt class="col-sm-4">Sincronizado</dt>
+                        <dd class="col-sm-8">@Fecha(e.FechaHoraSincronizacion)</dd>
+                        <dt class="col-sm-4">Coordenadas</dt>
+                        <dd class="col-sm-8 font-monospace small">@(e.Ubicacion?.ToString() ?? "—")</dd>
+                        <dt class="col-sm-4">Registrado por</dt>
+                        <dd class="col-sm-8">@e.NombreUsuarioRegistro</dd>
+                        <dt class="col-sm-4">Descripción</dt>
+                        <dd class="col-sm-8" style="white-space:pre-wrap">@(e.Descripcion ?? "—")</dd>
                     </dl>
                 </div>
             </div>
-        </div>
-        <div class="col-lg-7">
-            <h5>Evidencia fotográfica <span class="small text-muted">(@_fotos.Count)</span></h5>
-            <div class="d-flex flex-wrap gap-3 mb-4">
-                @foreach (var f in _fotos)
-                {
-                    <div class="card foto-evidencia">
-                        <img src="@f.UrlAlmacenamiento" class="card-img-top" alt="Fotografía de evidencia" />
-                        <div class="card-body p-2 small">
-                            <div>@L.Usuario(f.IdUsuarioAutor)</div>
-                            <div class="text-muted">@Fecha(f.FechaHoraCaptura)</div>
-                            <div class="text-muted">@Coordenadas(f.Latitud, f.Longitud)</div>
-                            <div class="text-truncate text-muted" title="SHA-256: @f.HashIntegridadSha256">SHA-256: @f.HashIntegridadSha256[..12]…</div>
-                        </div>
-                    </div>
-                }
-                @if (_fotos.Count == 0)
-                {
-                    <div class="text-muted">Sin fotografías.</div>
-                }
-            </div>
-            <div class="small text-muted mb-4">Las fotografías son evidencia inmutable: no pueden eliminarse (RN-06).</div>
 
-            <h5>Tareas de respuesta</h5>
-            <div class="list-group">
-                @foreach (var (vinculo, tarea) in _respuestas)
-                {
-                    <a class="list-group-item list-group-item-action" href="tareas/@tarea.IdTarea">
-                        <div class="d-flex justify-content-between">
-                            <span>@L.TipoTarea(tarea.IdTipoTarea) — @L.Usuario(tarea.IdUsuarioEjecutor)</span>
-                            <Badge Valor="tarea.EstadoTarea" />
-                        </div>
-                        <div class="small text-muted">
-                            @if (vinculo.SolucionoProblema is { } s)
-                            {
-                                <span>Evaluación: <Badge Valor="s" /> a las @vinculo.TiempoTranscurridoHoras?.ToString("N0") h · @vinculo.ObservacionesResultado</span>
-                            }
-                            else
-                            {
-                                <span>Sin evaluar</span>
-                            }
-                        </div>
-                    </a>
-                }
-                @if (_respuestas.Count == 0)
-                {
-                    <div class="list-group-item text-muted">Aún no se crearon tareas para este evento.</div>
-                }
+            <div class="card mb-3">
+                <div class="card-header">Fotografías (@_d.Fotografias.Count)</div>
+                <div class="card-body">
+                    <Fotografias Fotos="_d.Fotografias" IdEvento="e.IdEvento" PuedeSubir="vigente && !Sesion.EsContratista" UbicacionSugerida="e.Ubicacion" Subida="RecargarAsync" />
+                </div>
             </div>
+        </div>
+        <div class="col-lg-6">
+            <Mapa Capas="_capas" Alto="340px" />
         </div>
     </div>
 
-    <Modal @bind-Visible="_sustituir" Titulo="Corregir evento">
-        <Pendiente Titulo="Sustitución de registros (HU-08)">
-            La corrección crea una nueva versión del evento y marca la actual como <em>Sustituido</em>, conservando la referencia.
-            El endpoint ya está disponible en la API; falta el formulario en este cliente.
-        </Pendiente>
+    <div class="card mt-3">
+        <div class="card-header">Tareas de respuesta y eficacia (RF-17)</div>
+        <div class="table-responsive">
+            <table class="table table-sm mb-0 align-middle">
+                <thead><tr><th>Tarea</th><th>Programada</th><th>Realizada</th><th>Ejecutor</th><th>Estado</th><th>¿Solucionó?</th><th>Tiempo de resolución</th><th></th></tr></thead>
+                <tbody>
+                    @foreach (var t in _d.Tareas)
+                    {
+                        <tr class="@(t.EstadoRegistro != EstadosRegistro.Activo ? "text-muted" : "")">
+                            <td><a href="tareas/@t.IdTarea">@t.TipoTarea</a></td>
+                            <td>@Fecha(t.FechaProgramada)</td>
+                            <td>@Fecha(t.FechaHoraRealizacion)</td>
+                            <td>@(t.NombreEjecutor ?? "Sin asignar")</td>
+                            <td><Badge Valor="@t.EstadoTarea" /></td>
+                            <td>@if (t.SolucionoProblema is { } sp) { <Badge Valor="@sp" /> <div class="small text-muted">@Fecha(t.FechaHoraComprobacion)</div> } else { <span class="text-muted">Sin evaluar</span> }</td>
+                            <td>@Horas(t.TiempoTranscurridoHoras)</td>
+                            <td class="text-end">
+                                @if (vigente && t.EstadoTarea == EstadosTarea.Realizada && t.EstadoRegistro == EstadosRegistro.Activo && Puede(Roles.Gestion))
+                                {
+                                    <a class="btn btn-sm btn-outline-primary" href="tareas/@t.IdTarea?evaluar=@e.IdEvento">@(t.SolucionoProblema is null ? "Evaluar" : "Reevaluar")</a>
+                                }
+                            </td>
+                        </tr>
+                    }
+                    @if (_d.Tareas.Count == 0) { <tr><td colspan="8" class="text-muted">Todavía no hay tareas vinculadas a este evento.</td></tr> }
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    @if (_d.VersionesAnteriores.Count > 0)
+    {
+        <div class="card mt-3">
+            <div class="card-header">Versiones anteriores (correcciones)</div>
+            <ul class="list-group list-group-flush">
+                @foreach (var v in _d.VersionesAnteriores)
+                {
+                    <li class="list-group-item"><a href="eventos/@v" class="font-monospace">@v</a></li>
+                }
+            </ul>
+        </div>
+    }
+
+    <HistorialAuditoria Entidad="evento" IdRegistro="e.IdEvento" />
+
+    <Modal Visible="_anular" VisibleChanged="(bool v) => _anular = v" Titulo="Anular evento">
+        <ChildContent>
+            <p>El evento quedará <strong>inactivo</strong> (baja lógica) y dejará de contarse en reportes. Para corregir datos use <em>Corregir</em>. ¿Anular?</p>
+        </ChildContent>
+        <Pie>
+            <button class="btn btn-secondary" @onclick="() => _anular = false">Volver</button>
+            <button class="btn btn-danger" disabled="@Guardando" @onclick="AnularAsync">Anular evento</button>
+        </Pie>
     </Modal>
 }
 
 @code {
     [Parameter] public Guid Id { get; set; }
 
-    private Evento? _e;
-    private List<Fotografia> _fotos = [];
-    private List<(EventoTarea, Tarea)> _respuestas = [];
-    private bool _sustituir;
+    private EventoDetalleResponse? _d;
+    private List<CapaMapa?> _capas = [];
+    private bool _anular;
 
     protected override async Task CargarAsync()
     {
-        _e = await Api.ObtenerAsync<Evento>(Id);
-        var f = Api.ListarAsync<Fotografia>(("IdEvento", Id));
-        var v = Api.ListarAsync<EventoTarea>(("IdEvento", Id), ("Estado", EstadoRegistro.Activo));
-        await Task.WhenAll(f, v);
-        _fotos = f.Result.OrderBy(x => x.FechaHoraCaptura).ToList();
-        var tareas = await Task.WhenAll(v.Result.Select(x => Api.ObtenerAsync<Tarea>(x.IdTarea)));
-        _respuestas = v.Result.Zip(tareas).ToList();
+        _d = await Api.EventoAsync(Id);
+        var e = _d.Evento;
+        PotreroResponse? p = null;
+        try { p = await Api.PotreroAsync(e.IdPotrero); } catch (ApiException) { }
+        _capas =
+        [
+            CapaMapa.DePoligono(p?.PoligonoLimites, "#2e7d32", e.NombrePotrero),
+            CapaMapa.DePunto(e.Ubicacion?.Latitud, e.Ubicacion?.Longitud, CapaMapa.ColorSeveridad(e.Severidad), e.TipoEvento, Fecha(e.FechaHoraOcurrencia)),
+            .. _d.Fotografias.Select(f => CapaMapa.DePunto(f.Ubicacion?.Latitud, f.Ubicacion?.Longitud, "#1565c0", "Fotografía", $"{f.NombreAutor} · {Fecha(f.FechaHoraCaptura)}", radio: 5))
+        ];
     }
 
-    private static string Coordenadas(double? lat, double? lng) =>
-        lat is null || lng is null ? "—" : $"{lat:F5}, {lng:F5}";
+    private async Task AnularAsync()
+    {
+        _anular = false;
+        if (await GuardarAsync(() => Api.AnularEventoAsync(Id), "Evento anulado.")) await RecargarAsync();
+    }
 }

@@ -1,0 +1,21 @@
+@inherits ReporteBase
+
+<Alertas Error="@Error" Exito="@Exito" />
+@if (Filtro.IdCampana is { } id)
+{
+    <div class="d-flex justify-content-end mb-2 d-print-none">
+        <button class="btn btn-sm btn-outline-secondary" disabled="@(_items.Count == 0)" @onclick="CsvAsync">Exportar CSV</button>
+    </div>
+    <LineaTiempo IdCampana="id" Cargado="i => _items = i" />
+}
+
+@code {
+    private List<ItemLineaTiempo> _items = [];
+
+    protected override Task ConsultarAsync() => Task.CompletedTask;
+
+    private Task CsvAsync() => ExportarAsync(() => Exportar.CsvAsync("linea_tiempo", _items,
+        new Columna<ItemLineaTiempo>("Fecha", i => i.Fecha), new("Tipo", i => i.Tipo), new("Título", i => i.Titulo), new("Detalle", i => i.Detalle),
+        new("Estado", i => i.Estado), new("Usuario", i => i.NombreUsuario), new("Latitud", i => i.Latitud), new("Longitud", i => i.Longitud),
+        new("Costo (US$)", i => i.Costo)));
+}

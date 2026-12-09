@@ -1,45 +1,40 @@
-@* Insignia de estado coloreada según el valor del enum. *@
+@* Insignia de estado coloreada según el valor textual que devuelve la API. *@
 <span class="badge rounded-pill @Clase">@Texto</span>
 
 @code {
-    [Parameter, EditorRequired] public object Valor { get; set; } = default!;
+    [Parameter, EditorRequired] public string? Valor { get; set; }
 
     private string Texto => Valor switch
     {
-        EstadoCampana e => e.Texto(),
-        EstadoTarea e => e.Texto(),
-        EstadoResolucion e => e.Texto(),
-        Severidad e => e.Texto(),
-        SolucionoProblema e => e.Texto(),
-        Rol e => e.Texto(),
-        _ => Valor?.ToString() ?? ""
+        Severidades.Critica => "Crítica",
+        null or "" => "—",
+        _ => Enum.TryParse<Rol>(Valor, out var r) ? r.Texto() : Valor
     };
 
     private string Clase => Valor switch
     {
-        EstadoRegistro.Activo => "text-bg-success",
-        EstadoRegistro.Inactivo => "text-bg-secondary",
-        EstadoRegistro.Sustituido => "text-bg-warning",
-        EstadoCampana.EnCurso => "text-bg-success",
-        EstadoCampana.Planificada => "text-bg-info",
-        EstadoCampana.Finalizada => "text-bg-secondary",
-        EstadoCampana.Cancelada => "text-bg-dark",
-        EstadoTarea.Pendiente => "text-bg-warning",
-        EstadoTarea.EnEjecucion => "text-bg-info",
-        EstadoTarea.Realizada => "text-bg-success",
-        EstadoTarea.Cancelada => "text-bg-dark",
-        EstadoResolucion.Abierto => "text-bg-danger",
-        EstadoResolucion.EnTratamiento => "text-bg-warning",
-        EstadoResolucion.Resuelto => "text-bg-success",
-        EstadoResolucion.ParcialmenteResuelto => "text-bg-info",
-        EstadoResolucion.NoResuelto => "text-bg-dark",
-        Severidad.Baja => "text-bg-light border",
-        Severidad.Media => "text-bg-warning",
-        Severidad.Alta => "text-bg-danger",
-        Severidad.Critica => "text-bg-dark",
-        SolucionoProblema.Si => "text-bg-success",
-        SolucionoProblema.Parcialmente => "text-bg-warning",
-        SolucionoProblema.No => "text-bg-danger",
+        EstadosRegistro.Activo => "text-bg-success",
+        EstadosRegistro.Inactivo => "text-bg-secondary",
+        EstadosRegistro.Sustituido => "text-bg-warning",
+        EstadosCampana.EnCurso => "text-bg-success",
+        EstadosCampana.Planificada => "text-bg-info",
+        EstadosCampana.Finalizada => "text-bg-secondary",
+        "Cancelada" => "text-bg-dark",
+        EstadosTarea.Pendiente => "text-bg-warning",
+        EstadosTarea.Realizada => "text-bg-success",
+        EstadosResolucion.EnTratamiento => "text-bg-info",
+        EstadosResolucion.Resuelto => "text-bg-success",
+        EstadosResolucion.ParcialmenteResuelto => "text-bg-warning",
+        EstadosResolucion.NoResuelto => "text-bg-danger",
+        Severidades.Baja => "text-bg-light border",
+        Severidades.Media => "text-bg-warning",
+        Severidades.Alta => "text-bg-danger",
+        Severidades.Critica => "text-bg-dark",
+        ResultadosEvaluacion.Totalmente => "text-bg-success",
+        ResultadosEvaluacion.Parcialmente => "text-bg-warning",
+        ResultadosEvaluacion.No => "text-bg-danger",
+        CategoriasEvento.Biologico => "bg-success-subtle text-success-emphasis border",
+        CategoriasEvento.Climatico => "bg-primary-subtle text-primary-emphasis border",
         _ => "text-bg-light border"
     };
 }

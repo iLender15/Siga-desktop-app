@@ -3,108 +3,124 @@
 
 <PageTitle>Campañas · SIGA</PageTitle>
 
-<div class="encabezado">
-    <div>
-        <h1 class="mb-0">Campañas agrícolas</h1>
-        <div class="text-muted small">RF-09 · Ciclos productivos por potrero</div>
+<RoleGate Permitidos="Roles.Lectura">
+    <div class="d-flex justify-content-between align-items-center mb-3">
+        <h1 class="h3 mb-0">Campañas</h1>
+        <div class="d-flex gap-2">
+            <button class="btn btn-outline-secondary" disabled="@(_pagina.TotalItems == 0 || Guardando)" @onclick="ExportarAsync">Exportar CSV</button>
+            @if (Puede(Roles.Gestion))
+            {
+                <a class="btn btn-primary" href="campanas/nueva">Nueva campaña</a>
+            }
+        </div>
     </div>
-    @if (PuedeGestionarAgronomia)
+
+    <div class="row g-2 mb-3">
+        <div class="col-md-3">
+            <select class="form-select" @bind="_filtro.IdEstablecimiento" @bind:after="() => IrAAsync(1)">
+                <option value="">Todos los establecimientos</option>
+                @foreach (var e in L.Establecimientos) { <option value="@e.IdEstablecimiento">@e.Nombre</option> }
+            </select>
+        </div>
+        <div class="col-md-2">
+            <select class="form-select" @bind="_filtro.IdCultivo" @bind:after="() => IrAAsync(1)">
+                <option value="">Todos los cultivos</option>
+                @foreach (var c in L.Cultivos) { <option value="@c.Id">@c.Nombre</option> }
+            </select>
+        </div>
+        <div class="col-md-2">
+            <select class="form-select" @bind="_filtro.EstadoCampana" @bind:after="() => IrAAsync(1)">
+                <option value="">Todos los estados</option>
+                @foreach (var s in EstadosCampana.Todos) { <option value="@s">@s</option> }
+            </select>
+        </div>
+        <div class="col-md-2"><input type="date" class="form-control" title="Desde" @bind="_filtro.Desde" @bind:after="() => IrAAsync(1)" /></div>
+        <div class="col-md-2"><input type="date" class="form-control" title="Hasta" @bind="_filtro.Hasta" @bind:after="() => IrAAsync(1)" /></div>
+        <div class="col-md-1 d-flex align-items-center">
+            <div class="form-check" title="Incluir campañas dadas de baja">
+                <input class="form-check-input" type="checkbox" id="nv" @bind="_filtro.IncluirNoVigentes" @bind:after="() => IrAAsync(1)" />
+                <label class="form-check-label small" for="nv">Bajas</label>
+            </div>
+        </div>
+    </div>
+
+    <Alertas Error="@Error" Exito="@Exito" />
+
+    @if (Cargando)
     {
-        <button class="btn btn-primary" @onclick="Nueva">+ Nueva campaña</button>
+        <Spinner />
     }
-</div>
-
-<Alertas Error="@Error" Exito="@Exito" />
-
-<div class="row g-2 mb-3">
-    <div class="col-md-3">
-        <select class="form-select" @bind="_filtroEst">
-            <option value="@Guid.Empty">Todos los establecimientos</option>
-            @foreach (var e in L.Establecimientos.Values.OrderBy(e => e.Nombre))
-            {
-                <option value="@e.IdEstablecimiento">@e.Nombre</option>
-            }
-        </select>
-    </div>
-    <div class="col-md-3">
-        <select class="form-select" @bind="_filtroEstado">
-            <option value="">Todos los estados</option>
-            @foreach (var s in Enum.GetValues<EstadoCampana>())
-            {
-                <option value="@s">@s.Texto()</option>
-            }
-        </select>
-    </div>
-    <div class="col-md-3">
-        <select class="form-select" @bind="_filtroCultivo">
-            <option value="">Todos los cultivos</option>
-            @foreach (var c in L.Catalogo(Catalogos.Cultivos))
-            {
-                <option value="@c.Id">@c.Nombre</option>
-            }
-        </select>
-    </div>
-</div>
-
-@if (Cargando)
-{
-    <Spinner />
-}
-else
-{
-    <div class="card">
-        <table class="table table-hover mb-0 align-middle">
-            <thead><tr><th>Campaña</th><th>Cultivo</th><th>Potrero</th><th>Establecimiento</th><th>Inicio</th><th>Fin</th><th>Estado</th></tr></thead>
-            <tbody>
-                @foreach (var c in Filtradas)
-                {
-                    <tr class="fila-clic" @onclick='() => Nav.NavigateTo($"campanas/{c.IdCampana}")'>
-                        <td class="fw-semibold">@c.NombreCampana</td>
-                        <td>@L.Cultivo(c.IdCultivo)</td>
-                        <td>@L.Potrero(c.IdPotrero)</td>
-                        <td>@L.EstablecimientoDePotrero(c.IdPotrero)</td>
-                        <td>@Fecha(c.FechaInicio)</td>
-                        <td>@Fecha(c.FechaFin)</td>
-                        <td><Badge Valor="c.EstadoCampana" /></td>
-                    </tr>
-                }
-                @if (!Filtradas.Any())
-                {
-                    <tr><td colspan="7" class="text-muted">No hay campañas con estos filtros.</td></tr>
-                }
-            </tbody>
-        </table>
-    </div>
-}
-
-<CampanaForm @bind-Visible="_mostrarForm" Modelo="_form" Guardado='c => Nav.NavigateTo($"campanas/{c.IdCampana}")' />
+    else
+    {
+        <div class="table-responsive">
+            <table class="table table-hover align-middle">
+                <thead><tr><th>Campaña</th><th>Establecimiento › Potrero</th><th>Cultivo</th><th>Período</th><th>Estado</th><th class="text-end">Eventos</th><th class="text-end">Tareas</th><th class="text-end">Costo</th></tr></thead>
+                <tbody>
+                    @foreach (var c in _pagina.Items)
+                    {
+                        <tr class="@(c.EstadoRegistro != EstadosRegistro.Activo ? "text-muted" : "")">
+                            <td><a class="fw-semibold" href="campanas/@c.IdCampana">@c.NombreCampana</a> @if (c.EstadoRegistro != EstadosRegistro.Activo) { <Badge Valor="@c.EstadoRegistro" /> }</td>
+                            <td><a href="establecimientos/@c.IdEstablecimiento">@c.NombreEstablecimiento</a> › <a href="potreros/@c.IdPotrero">@c.NombrePotrero</a></td>
+                            <td>@c.NombreCultivo</td>
+                            <td class="small text-nowrap">@Fecha(c.FechaInicioPreparacion) – @Fecha(c.FechaFinCierre)</td>
+                            <td><Badge Valor="@c.EstadoCampana" /></td>
+                            <td class="text-end">@c.CantidadEventos</td>
+                            <td class="text-end">@c.TareasRealizadas / @c.CantidadTareas</td>
+                            <td class="text-end">@Dinero(c.CostoAcumulado)</td>
+                        </tr>
+                    }
+                    @if (_pagina.Items.Count == 0) { <tr><td colspan="8" class="text-muted">Sin campañas.</td></tr> }
+                </tbody>
+            </table>
+        </div>
+        <Paginador Pagina="_pagina.Pagina" TotalPaginas="_pagina.TotalPaginas" TotalItems="_pagina.TotalItems" IrA="IrAAsync" />
+    }
+</RoleGate>
 
 @code {
-    [SupplyParameterFromQuery(Name = "estado")] public string? EstadoQuery { get; set; }
+    [SupplyParameterFromQuery(Name = "estado")] public string? EstadoInicial { get; set; }
 
-    private List<Campana> _campanas = [];
-    private Guid _filtroEst;
-    private string _filtroEstado = "";
-    private string _filtroCultivo = "";
-    private bool _mostrarForm;
-    private Campana _form = new();
-
-    private IEnumerable<Campana> Filtradas => _campanas
-        .Where(c => _filtroEst == Guid.Empty || (L.Potreros.TryGetValue(c.IdPotrero, out var p) && p.IdEstablecimiento == _filtroEst))
-        .Where(c => _filtroEstado == "" || c.EstadoCampana.ToString() == _filtroEstado)
-        .Where(c => _filtroCultivo == "" || c.IdCultivo == _filtroCultivo)
-        .OrderBy(c => c.EstadoCampana switch { EstadoCampana.EnCurso => 0, EstadoCampana.Planificada => 1, _ => 2 })
-        .ThenByDescending(c => c.FechaInicio);
+    private readonly FiltroCampanas _filtro = new();
+    private PaginaResultado<CampanaResponse> _pagina = PaginaResultado<CampanaResponse>.Vacia();
+    private bool _inicializado;
 
     protected override async Task CargarAsync()
     {
-        _filtroEstado = EstadoQuery ?? _filtroEstado;
-        _campanas = await Api.ListarAsync<Campana>(("Estado", EstadoRegistro.Activo));
+        if (!Puede(Roles.Lectura)) return;
+        if (!_inicializado)
+        {
+            _inicializado = true;
+            _filtro.EstadoCampana = EstadoInicial;
+            await L.TodoAsync();
+        }
+        _pagina = await Api.CampanasAsync(_filtro);
     }
 
-    private void Nueva()
+    private async Task IrAAsync(int p)
     {
-        _form = new Campana();
-        _mostrarForm = true;
+        _filtro.Pagina = p;
+        await RecargarAsync();
     }
+
+    private Task ExportarAsync() => GuardarAsync(async () =>
+    {
+        var todas = await Api.TodasLasCampanasAsync(new FiltroCampanas
+        {
+            IdEstablecimiento = _filtro.IdEstablecimiento, IdCultivo = _filtro.IdCultivo, EstadoCampana = _filtro.EstadoCampana,
+            Desde = _filtro.Desde, Hasta = _filtro.Hasta, IncluirNoVigentes = _filtro.IncluirNoVigentes
+        });
+        await Exportar.CsvAsync("campanas", todas,
+            new Columna<CampanaResponse>("Campaña", c => c.NombreCampana),
+            new("Establecimiento", c => c.NombreEstablecimiento),
+            new("Potrero", c => c.NombrePotrero),
+            new("Cultivo", c => c.NombreCultivo),
+            new("Inicio", c => c.FechaInicioPreparacion),
+            new("Fin", c => c.FechaFinCierre),
+            new("Estado", c => c.EstadoCampana),
+            new("Eventos", c => c.CantidadEventos),
+            new("Tareas", c => c.CantidadTareas),
+            new("Tareas realizadas", c => c.TareasRealizadas),
+            new("Costo acumulado (US$)", c => c.CostoAcumulado),
+            new("Registro", c => c.EstadoRegistro));
+    }, "Exportación generada.");
 }

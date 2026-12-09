@@ -3,21 +3,31 @@
 
 <PageTitle>Usuarios · SIGA</PageTitle>
 
-<RoleGate Roles="[Rol.AdministradorGeneral, Rol.AdministradorEmpresa]">
-    <div class="encabezado">
-        <div>
-            <h1 class="mb-0">Usuarios</h1>
-            <div class="text-muted small">Usuarios y roles de la empresa — RF-02</div>
-        </div>
-        <button class="btn btn-primary" @onclick="Nuevo" disabled="@(Sesion.IdEmpresaActiva is null && !Sesion.EsSuperAdmin)">+ Nuevo usuario</button>
+<RoleGate Permitidos="[Rol.SuperAdmin, Rol.AdminEmpresa, Rol.Ingeniero]">
+    <div class="d-flex justify-content-between align-items-center mb-3">
+        <h1 class="h3 mb-0">Usuarios</h1>
+        @if (EsAdmin)
+        {
+            <button class="btn btn-primary" @onclick="() => Abrir(null)">Nuevo usuario</button>
+        }
     </div>
 
-    <Alertas Error="@Error" Exito="@Exito" />
-
     <div class="row g-2 mb-3">
-        <div class="col-md-4"><input class="form-control" placeholder="Buscar por nombre o email…" @bind="_buscar" @bind:event="oninput" /></div>
+        <div class="col-md-4"><input class="form-control" placeholder="Buscar por nombre o email" @bind="_filtro.Texto" @bind:after="() => IrAAsync(1)" /></div>
+        @if (Sesion.EsSuperAdmin)
+        {
+            <div class="col-md-3">
+                <select class="form-select" @bind="_filtro.IdEmpresa" @bind:after="() => IrAAsync(1)">
+                    <option value="">Todas las empresas</option>
+                    @foreach (var e in _empresas)
+                    {
+                        <option value="@e.IdEmpresa">@e.RazonSocial</option>
+                    }
+                </select>
+            </div>
+        }
         <div class="col-md-3">
-            <select class="form-select" @bind="_filtroRol">
+            <select class="form-select" @bind="_filtro.Rol" @bind:after="() => IrAAsync(1)">
                 <option value="">Todos los roles</option>
                 @foreach (var r in Enum.GetValues<Rol>())
                 {
@@ -25,13 +35,16 @@
                 }
             </select>
         </div>
-        <div class="col-md-3 d-flex align-items-center">
-            <div class="form-check form-switch">
-                <input class="form-check-input" type="checkbox" id="inact" @bind="_verInactivos" />
-                <label class="form-check-label" for="inact">Mostrar inactivos</label>
-            </div>
+        <div class="col-md-2">
+            <select class="form-select" @bind="_filtro.Estado" @bind:after="() => IrAAsync(1)">
+                <option value="">Todos</option>
+                <option value="@EstadosRegistro.Activo">Activos</option>
+                <option value="@EstadosRegistro.Inactivo">Inactivos</option>
+            </select>
         </div>
     </div>
+
+    <Alertas Error="@Error" Exito="@Exito" />
 
     @if (Cargando)
     {
@@ -39,24 +52,34 @@
     }
     else
     {
-        <div class="card">
-            <table class="table table-hover mb-0 align-middle">
-                <thead><tr><th>Nombre</th><th>Email</th><th>Teléfono</th><th>Roles</th><th>Tipo</th><th>Estado</th><th></th></tr></thead>
+        <div class="table-responsive">
+            <table class="table table-hover align-middle">
+                <thead><tr><th>Nombre</th><th>Email</th><th>Teléfono</th><th>Rol</th>@if (Sesion.EsSuperAdmin) { <th>Empresa</th> }<th>Estado</th><th></th></tr></thead>
                 <tbody>
-                    @foreach (var u in Filtrados)
+                    @foreach (var u in _pagina.Items)
                     {
-                        <tr>
-                            <td>@u.NombreCompleto</td>
+                        <tr class="@(u.Estado == EstadosRegistro.Inactivo ? "text-muted" : "")">
+                            <td class="fw-semibold">@u.NombreCompleto @if (u.IdUsuario == Sesion.IdUsuario) { <span class="badge text-bg-light border">Usted</span> }</td>
                             <td>@u.Email</td>
                             <td>@u.Telefono</td>
-                            <td>@foreach (var r in u.Roles) { <Badge Valor="r" /> }</td>
-                            <td>@(u.EsExterno ? "Externo" : "Interno")</td>
-                            <td><Badge Valor="u.Estado" /></td>
+                            <td>@u.Rol.Texto()</td>
+                            @if (Sesion.EsSuperAdmin) { <td>@(u.NombreEmpresa ?? "—")</td> }
+                            <td><Badge Valor="@u.Estado" /></td>
                             <td class="text-end text-nowrap">
-                                @if (u.Estado == EstadoRegistro.Activo && u.IdUsuario != Sesion.Usuario!.IdUsuario)
+                                @if (EsAdmin)
                                 {
-                                    <button class="btn btn-sm btn-outline-secondary" @onclick="() => Editar(u)">Editar</button>
-                                    <button class="btn btn-sm btn-outline-danger ms-1" @onclick="() => Desactivar(u)">Desactivar</button>
+                                    <button class="btn btn-sm btn-outline-secondary" @onclick="() => Abrir(u)">Editar</button>
+                                    @if (u.IdUsuario != Sesion.IdUsuario)
+                                    {
+                                        @if (u.Estado == EstadosRegistro.Activo)
+                                        {
+                                            <button class="btn btn-sm btn-outline-danger ms-1" @onclick="() => _baja = u">Desactivar</button>
+                                        }
+                                        else
+                                        {
+                                            <button class="btn btn-sm btn-outline-success ms-1" disabled="@Guardando" @onclick="() => ReactivarAsync(u)">Reactivar</button>
+                                        }
+                                    }
                                 }
                             </td>
                         </tr>
@@ -64,123 +87,191 @@
                 </tbody>
             </table>
         </div>
+        <Paginador Pagina="_pagina.Pagina" TotalPaginas="_pagina.TotalPaginas" TotalItems="_pagina.TotalItems" IrA="IrAAsync" />
     }
 
-    <Modal @bind-Visible="_mostrarForm" Titulo="@(_esNuevo ? "Nuevo usuario" : "Editar usuario")">
+    <Modal Visible="_editando is not null" VisibleChanged="(bool _) => _editando = null" Titulo="@(_id is null ? "Nuevo usuario" : "Editar usuario")">
         <ChildContent>
-        <EditForm Model="_form" OnValidSubmit="Guardar" id="formUsuario">
-            <DataAnnotationsValidator />
-            <div class="mb-3">
-                <label class="form-label">Nombre completo *</label>
-                <InputText class="form-control" @bind-Value="_form.NombreCompleto" />
-                <ValidationMessage For="() => _form.NombreCompleto" />
-            </div>
-            <div class="row">
-                <div class="col-md-7 mb-3">
-                    <label class="form-label">Email *</label>
-                    <InputText class="form-control" @bind-Value="_form.Email" />
-                    <ValidationMessage For="() => _form.Email" />
-                </div>
-                <div class="col-md-5 mb-3">
-                    <label class="form-label">Teléfono</label>
-                    <InputText class="form-control" @bind-Value="_form.Telefono" />
-                </div>
-            </div>
-            <label class="form-label">Roles *</label>
-            @foreach (var r in RolesAsignables)
+            @if (_editando is not null)
             {
-                <div class="form-check">
-                    <input class="form-check-input" type="checkbox" id="rol-@r" checked="@_form.Roles.Contains(r)"
-                           @onchange="e => AlternarRol(r, (bool)e.Value!)" />
-                    <label class="form-check-label" for="rol-@r">@r.Texto()</label>
-                </div>
+                <EditForm Model="_editando" OnValidSubmit="GuardarAsync" id="formUsuario">
+                    <DataAnnotationsValidator />
+                    <div class="mb-3">
+                        <label class="form-label">Nombre completo *</label>
+                        <InputText class="form-control" @bind-Value="_editando.NombreCompleto" />
+                        <ValidationMessage For="() => _editando.NombreCompleto" />
+                    </div>
+                    <div class="row g-2 mb-3">
+                        <div class="col-md-7">
+                            <label class="form-label">Email *</label>
+                            <InputText class="form-control" @bind-Value="_editando.Email" autocomplete="off" />
+                            <ValidationMessage For="() => _editando.Email" />
+                        </div>
+                        <div class="col-md-5">
+                            <label class="form-label">Teléfono</label>
+                            <InputText class="form-control" @bind-Value="_editando.Telefono" />
+                        </div>
+                    </div>
+                    <div class="row g-2 mb-3">
+                        <div class="col-md-6">
+                            <label class="form-label">Rol *</label>
+                            <InputSelect class="form-select" @bind-Value="_editando.Rol" disabled="@(_id == Sesion.IdUsuario)">
+                                @foreach (var r in RolesAsignables)
+                                {
+                                    <option value="@r">@r.Texto()</option>
+                                }
+                            </InputSelect>
+                            @if (_editando.Rol == Rol.Contratista)
+                            {
+                                <div class="form-text">Usuario externo: sólo verá las tareas que se le asignen.</div>
+                            }
+                        </div>
+                        @if (Sesion.EsSuperAdmin && _editando.Rol != Rol.SuperAdmin)
+                        {
+                            <div class="col-md-6">
+                                <label class="form-label">Empresa *</label>
+                                <InputSelect class="form-select" @bind-Value="_editando.IdEmpresa" disabled="@(_id is not null)">
+                                    <option value="">Seleccione…</option>
+                                    @foreach (var e in _empresas.Where(e => e.Estado == EstadosRegistro.Activo || e.IdEmpresa == _editando.IdEmpresa))
+                                    {
+                                        <option value="@e.IdEmpresa">@e.RazonSocial</option>
+                                    }
+                                </InputSelect>
+                            </div>
+                        }
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">@(_id is null ? "Contraseña inicial *" : "Restablecer contraseña")</label>
+                        <InputText type="password" class="form-control" @bind-Value="_editando.Password" autocomplete="new-password"
+                                   placeholder="@(_id is null ? "" : "Dejar vacío para no cambiarla")" />
+                        <ValidationMessage For="() => _editando.Password" />
+                        @if (_id is not null)
+                        {
+                            <div class="form-text">Cambiar la contraseña, el rol o desactivar al usuario cierra todas sus sesiones.</div>
+                        }
+                    </div>
+                    @if (_id is not null && _id != Sesion.IdUsuario)
+                    {
+                        <div class="mb-3">
+                            <label class="form-label">Estado</label>
+                            <InputSelect class="form-select" @bind-Value="_editando.Estado">
+                                <option value="@EstadosRegistro.Activo">Activo</option>
+                                <option value="@EstadosRegistro.Inactivo">Inactivo</option>
+                            </InputSelect>
+                        </div>
+                    }
+                    <Alertas Error="@_errorModal" />
+                </EditForm>
+                @if (_id is { } idUsuario)
+                {
+                    <HistorialAuditoria Entidad="usuario" IdRegistro="idUsuario" />
+                }
             }
-            <div class="form-check form-switch mt-3">
-                <InputCheckbox class="form-check-input" id="externo" @bind-Value="_form.EsExterno" />
-                <label class="form-check-label" for="externo">Usuario externo (contratista)</label>
-            </div>
-            @if (_esNuevo)
-            {
-                <div class="form-text mt-2">El usuario recibirá un email para definir su contraseña.</div>
-            }
-            @if (_errorForm is not null)
-            {
-                <div class="text-danger small mt-2">@_errorForm</div>
-            }
-        </EditForm>
         </ChildContent>
         <Pie>
-            <button class="btn btn-secondary" @onclick="() => _mostrarForm = false">Cancelar</button>
+            <button class="btn btn-secondary" @onclick="() => _editando = null">Cancelar</button>
             <button class="btn btn-primary" type="submit" form="formUsuario" disabled="@Guardando">Guardar</button>
+        </Pie>
+    </Modal>
+
+    <Modal Visible="_baja is not null" VisibleChanged="(bool _) => _baja = null" Titulo="Desactivar usuario">
+        <ChildContent>
+            <p>¿Desactivar a <strong>@_baja?.NombreCompleto</strong>? No podrá ingresar y se cerrarán sus sesiones. Sus registros históricos se conservan.</p>
+        </ChildContent>
+        <Pie>
+            <button class="btn btn-secondary" @onclick="() => _baja = null">Cancelar</button>
+            <button class="btn btn-danger" disabled="@Guardando" @onclick="BajaAsync">Desactivar</button>
         </Pie>
     </Modal>
 </RoleGate>
 
 @code {
-    private List<Usuario> _usuarios = [];
-    private string _buscar = "";
-    private string _filtroRol = "";
-    private bool _verInactivos, _mostrarForm, _esNuevo;
-    private Usuario _form = new();
-    private string? _errorForm;
+    [SupplyParameterFromQuery(Name = "empresa")] public Guid? EmpresaInicial { get; set; }
+
+    private readonly FiltroUsuarios _filtro = new();
+    private PaginaResultado<UsuarioResponse> _pagina = PaginaResultado<UsuarioResponse>.Vacia();
+    private List<EmpresaResponse> _empresas = [];
+    private GuardarUsuarioModelo? _editando;
+    private Guid? _id;
+    private UsuarioResponse? _baja;
+    private string? _errorModal;
+    private bool _inicializado;
+
+    private bool EsAdmin => Puede(Roles.Administradores);
 
     private IEnumerable<Rol> RolesAsignables => Sesion.EsSuperAdmin
         ? Enum.GetValues<Rol>()
-        : Enum.GetValues<Rol>().Where(r => r != Rol.AdministradorGeneral);
+        : Enum.GetValues<Rol>().Where(r => r != Rol.SuperAdmin);
 
-    private IEnumerable<Usuario> Filtrados => _usuarios
-        .Where(u => _verInactivos || u.Estado == EstadoRegistro.Activo)
-        .Where(u => string.IsNullOrWhiteSpace(_buscar)
-                    || u.NombreCompleto.Contains(_buscar, StringComparison.OrdinalIgnoreCase)
-                    || u.Email.Contains(_buscar, StringComparison.OrdinalIgnoreCase))
-        .Where(u => _filtroRol == "" || u.Roles.Any(r => r.ToString() == _filtroRol))
-        .OrderBy(u => u.NombreCompleto);
-
-    protected override async Task CargarAsync() => _usuarios = await Api.ListarAsync<Usuario>();
-
-    private void Nuevo()
+    protected override async Task CargarAsync()
     {
-        _form = new Usuario { IdEmpresa = Sesion.IdEmpresaActiva, Roles = [Rol.OperarioCampo] };
-        _esNuevo = true;
-        _errorForm = null;
-        _mostrarForm = true;
-    }
-
-    private void Editar(Usuario u)
-    {
-        _form = new Usuario
+        if (!Puede(Rol.SuperAdmin, Rol.AdminEmpresa, Rol.Ingeniero)) return;
+        if (!_inicializado)
         {
-            IdUsuario = u.IdUsuario, IdEmpresa = u.IdEmpresa, NombreCompleto = u.NombreCompleto, Email = u.Email,
-            Telefono = u.Telefono, Roles = [.. u.Roles], EsExterno = u.EsExterno, Estado = u.Estado
-        };
-        _esNuevo = false;
-        _errorForm = null;
-        _mostrarForm = true;
-    }
-
-    private void AlternarRol(Rol r, bool marcado)
-    {
-        if (marcado && !_form.Roles.Contains(r)) _form.Roles.Add(r);
-        if (!marcado) _form.Roles.Remove(r);
-    }
-
-    private async Task Guardar()
-    {
-        _errorForm = _form.Roles.Count == 0 ? "Asigne al menos un rol." : null;
-        if (_errorForm is not null) return;
-        if (_form.Roles.Contains(Rol.Contratista)) _form.EsExterno = true;
-
-        if (await GuardarAsync(() => _esNuevo ? Api.CrearAsync(_form) : Api.ActualizarAsync(_form), "Usuario guardado."))
-        {
-            _mostrarForm = false;
-            L.Invalidar();
-            await RecargarAsync();
+            _inicializado = true;
+            _filtro.IdEmpresa = EmpresaInicial;
+            if (Sesion.EsSuperAdmin) _empresas = await Api.TodasLasEmpresasAsync();
         }
+        _pagina = await Api.UsuariosAsync(_filtro);
     }
 
-    private async Task Desactivar(Usuario u)
+    private async Task IrAAsync(int p)
     {
-        if (await GuardarAsync(() => Api.DesactivarAsync<Usuario>(u.IdUsuario), $"{u.NombreCompleto} fue desactivado."))
+        _filtro.Pagina = p;
+        await RecargarAsync();
+    }
+
+    private void Abrir(UsuarioResponse? u)
+    {
+        _errorModal = null;
+        _id = u?.IdUsuario;
+        _editando = u is null
+            ? new GuardarUsuarioModelo { IdEmpresa = Sesion.EsSuperAdmin ? _filtro.IdEmpresa : Sesion.IdEmpresa }
+            : new GuardarUsuarioModelo
+            {
+                NombreCompleto = u.NombreCompleto, Email = u.Email, Telefono = u.Telefono, Rol = u.Rol, Estado = u.Estado, IdEmpresa = u.IdEmpresa
+            };
+    }
+
+    private async Task GuardarAsync()
+    {
+        var m = _editando!;
+        var password = string.IsNullOrWhiteSpace(m.Password) ? null : m.Password;
+        if (_id is null && password is null)
+        {
+            _errorModal = "Indique la contraseña inicial.";
+            return;
+        }
+        if (_id is null && Sesion.EsSuperAdmin && m.Rol != Rol.SuperAdmin && m.IdEmpresa is null)
+        {
+            _errorModal = "Seleccione la empresa del usuario.";
+            return;
+        }
+
+        var ok = await GuardarAsync(async () =>
+        {
+            if (_id is { } id)
+                await Api.ActualizarUsuarioAsync(id, new ActualizarUsuarioRequest(m.NombreCompleto.Trim(), m.Email.Trim(), m.Telefono, m.Rol, m.Estado, password));
+            else
+                await Api.CrearUsuarioAsync(new CrearUsuarioRequest(m.NombreCompleto.Trim(), m.Email.Trim(), m.Telefono, password!, m.Rol,
+                    m.Rol == Rol.SuperAdmin ? null : Sesion.EsSuperAdmin ? m.IdEmpresa : null));
+        }, $"Usuario «{m.NombreCompleto}» guardado.");
+        if (ok) { _editando = null; await RecargarAsync(); }
+        else { _errorModal = Error; Error = null; }
+    }
+
+    private async Task BajaAsync()
+    {
+        var u = _baja!;
+        _baja = null;
+        if (await GuardarAsync(() => Api.DesactivarUsuarioAsync(u.IdUsuario), $"Usuario «{u.NombreCompleto}» desactivado.")) await RecargarAsync();
+    }
+
+    private async Task ReactivarAsync(UsuarioResponse u)
+    {
+        if (await GuardarAsync(() => Api.ActualizarUsuarioAsync(u.IdUsuario,
+                new ActualizarUsuarioRequest(u.NombreCompleto, u.Email, u.Telefono, u.Rol, EstadosRegistro.Activo, null)),
+                $"Usuario «{u.NombreCompleto}» reactivado."))
             await RecargarAsync();
     }
 }

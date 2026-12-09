@@ -1,0 +1,69 @@
+@inject SigaApi Api
+@inject SessionState Sesion
+@* Historial de cambios de un registro (RF-05). Sólo administradores pueden consultar la auditoría. *@
+@if (Sesion.TieneRol(Roles.Administradores))
+{
+    <div class="card mt-3 d-print-none">
+        <div class="card-header d-flex justify-content-between align-items-center">
+            <span>Historial de cambios</span>
+            <button class="btn btn-sm btn-outline-secondary" @onclick="AlternarAsync">@(_abierto ? "Ocultar" : "Ver historial")</button>
+        </div>
+        @if (_abierto)
+        {
+            <div class="card-body p-0">
+                @if (_error is not null)
+                {
+                    <div class="alert alert-danger m-2">@_error</div>
+                }
+                else if (_pagina is null)
+                {
+                    <Spinner />
+                }
+                else if (_pagina.Items.Count == 0)
+                {
+                    <p class="text-muted p-3 mb-0">Sin cambios registrados.</p>
+                }
+                else
+                {
+                    <table class="table table-sm mb-0 align-top">
+                        <thead><tr><th>Fecha</th><th>Usuario</th><th>Acción</th><th>Cambios</th></tr></thead>
+                        <tbody>
+                            @foreach (var a in _pagina.Items)
+                            {
+                                <tr>
+                                    <td class="text-nowrap">@Hora.ALocal(a.FechaHoraServidor).ToString("dd/MM/yyyy HH:mm:ss")</td>
+                                    <td>@a.NombreUsuario<div class="small text-muted">@a.IpDispositivoOrigen</div></td>
+                                    <td><span class="badge text-bg-light border">@AccionesAuditoria.Texto(a.Accion)</span></td>
+                                    <td class="small"><CambiosAuditoria Registro="a" /></td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                    <div class="px-2"><Paginador Pagina="_pagina.Pagina" TotalPaginas="_pagina.TotalPaginas" TotalItems="_pagina.TotalItems" IrA="CargarAsync" /></div>
+                }
+            </div>
+        }
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public string Entidad { get; set; } = "";
+    [Parameter, EditorRequired] public Guid IdRegistro { get; set; }
+
+    private bool _abierto;
+    private PaginaResultado<AuditoriaResponse>? _pagina;
+    private string? _error;
+
+    private async Task AlternarAsync()
+    {
+        _abierto = !_abierto;
+        if (_abierto) await CargarAsync(1);
+    }
+
+    private async Task CargarAsync(int pagina)
+    {
+        _error = null;
+        try { _pagina = await Api.HistorialRegistroAsync(Entidad, IdRegistro, pagina); }
+        catch (ApiException ex) { _error = ex.Message; }
+    }
+}

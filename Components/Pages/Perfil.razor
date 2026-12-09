@@ -1,0 +1,77 @@
+@page "/perfil"
+@inherits SigaPage
+
+<PageTitle>Mi perfil · SIGA</PageTitle>
+
+<h1 class="h3">Mi perfil</h1>
+
+<div class="row g-4">
+    <div class="col-lg-5">
+        <div class="card">
+            <div class="card-header">Datos de la cuenta</div>
+            <div class="card-body">
+                @if (Sesion.Perfil is { } p)
+                {
+                    <dl class="row mb-0">
+                        <dt class="col-sm-4">Nombre</dt><dd class="col-sm-8">@p.NombreCompleto</dd>
+                        <dt class="col-sm-4">Email</dt><dd class="col-sm-8">@p.Email</dd>
+                        <dt class="col-sm-4">Rol</dt><dd class="col-sm-8">@p.Rol.Texto()</dd>
+                        <dt class="col-sm-4">Empresa</dt><dd class="col-sm-8">@(p.NombreEmpresa ?? "— (administración general)")</dd>
+                        @if (p.EstablecimientosPermitidos is { } est)
+                        {
+                            <dt class="col-sm-4">Establecimientos</dt>
+                            <dd class="col-sm-8">@(est.Count == 0 ? "Ninguno asignado" : $"{est.Count} asignado(s) como responsable")</dd>
+                        }
+                    </dl>
+                }
+            </div>
+        </div>
+    </div>
+    <div class="col-lg-5">
+        <div class="card">
+            <div class="card-header">Cambiar contraseña</div>
+            <div class="card-body">
+                <EditForm Model="_modelo" OnValidSubmit="CambiarAsync">
+                    <DataAnnotationsValidator />
+                    <div class="mb-3">
+                        <label class="form-label">Contraseña actual</label>
+                        <InputText type="password" class="form-control" @bind-Value="_modelo.PasswordActual" autocomplete="current-password" />
+                        <ValidationMessage For="() => _modelo.PasswordActual" />
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Nueva contraseña</label>
+                        <InputText type="password" class="form-control" @bind-Value="_modelo.PasswordNueva" autocomplete="new-password" />
+                        <ValidationMessage For="() => _modelo.PasswordNueva" />
+                        <div class="form-text">Mínimo 8 caracteres. Se cerrarán sus otras sesiones abiertas.</div>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Repetir nueva contraseña</label>
+                        <InputText type="password" class="form-control" @bind-Value="_repetir" autocomplete="new-password" />
+                    </div>
+                    <Alertas Error="@Error" Exito="@Exito" />
+                    <button class="btn btn-primary" disabled="@Guardando">Cambiar contraseña</button>
+                </EditForm>
+            </div>
+        </div>
+    </div>
+</div>
+
+@code {
+    private CambiarPasswordRequest _modelo = new();
+    private string _repetir = "";
+
+    private async Task CambiarAsync()
+    {
+        if (_modelo.PasswordNueva != _repetir)
+        {
+            Error = "Las contraseñas nuevas no coinciden.";
+            Exito = null;
+            return;
+        }
+        if (await GuardarAsync(() => Api.CambiarPasswordAsync(_modelo), "Contraseña actualizada."))
+        {
+            _modelo = new();
+            _repetir = "";
+        }
+    }
+}

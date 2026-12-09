@@ -1,0 +1,9 @@
+@* En la vista "Mi empresa" (una sola fila) se muestra directamente el historial de cambios de la empresa. *@
+@if (Empresas.Count == 1)
+{
+    <HistorialAuditoria Entidad="empresa" IdRegistro="Empresas[0].IdEmpresa" />
+}
+
+@code {
+    [Parameter, EditorRequired] public List<EmpresaResponse> Empresas { get; set; } = [];
+}

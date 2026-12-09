@@ -3,62 +3,68 @@ using siga_desktop.Models;
 namespace siga_desktop.Services;
 
 /// <summary>
-/// Caché por circuito de catálogos y entidades de referencia para mostrar nombres en lugar de IDs.
-/// Se invalida al cambiar de empresa o tras altas/modificaciones de estructura.
+/// Caché por circuito de catálogos y establecimientos visibles, para combos y filtros.
+/// Se invalida tras altas o modificaciones que los afectan.
 /// </summary>
-public class Lookup(ISigaApi api, SessionState sesion)
+public class Lookup(SigaApi api, SessionState sesion)
 {
-    private Task? _carga;
-    private Guid? _empresaCargada;
+    private Task? _catalogos;
+    private Task? _establecimientos;
 
-    public Dictionary<string, List<ItemCatalogo>> CatalogosPorTipo { get; } = [];
-    public Dictionary<Guid, Usuario> Usuarios { get; private set; } = [];
-    public Dictionary<Guid, Establecimiento> Establecimientos { get; private set; } = [];
-    public Dictionary<Guid, Potrero> Potreros { get; private set; } = [];
-    public Dictionary<Guid, Campana> Campanas { get; private set; } = [];
+    public List<CatalogoResponse> Cultivos { get; private set; } = [];
+    public List<TipoEventoResponse> TiposEvento { get; private set; } = [];
+    public List<CatalogoResponse> TiposTarea { get; private set; } = [];
+    public List<InsumoResponse> Insumos { get; private set; } = [];
+    public List<MaquinariaResponse> Maquinarias { get; private set; } = [];
+    public List<EstablecimientoResponse> Establecimientos { get; private set; } = [];
 
-    public Task CargarAsync()
+    public Task CatalogosAsync() => _catalogos ??= Reintentable(CargarCatalogosAsync, () => _catalogos = null);
+
+    public Task EstablecimientosAsync() => sesion.EsContratista
+        ? Task.CompletedTask
+        : _establecimientos ??= Reintentable(async () => Establecimientos = await api.TodosLosEstablecimientosAsync(), () => _establecimientos = null);
+
+    public Task TodoAsync() => Task.WhenAll(CatalogosAsync(), EstablecimientosAsync());
+
+    /// <summary>
+    /// Posibles ejecutores de una tarea del establecimiento: contratistas de la empresa e ingenieros u operarios
+    /// que son responsables vigentes (la API exige esa relación). Vacío si el rol no puede listar usuarios.
+    /// </summary>
+    public async Task<List<UsuarioResponse>> EjecutoresAsync(Guid idEstablecimiento)
     {
-        if (_empresaCargada != sesion.IdEmpresaActiva) _carga = null;
-        return _carga ??= CargarInternoAsync();
+        if (!sesion.TieneRol(Rol.SuperAdmin, Rol.AdminEmpresa, Rol.Ingeniero)) return [];
+        var usuarios = api.TodosLosUsuariosAsync(new FiltroUsuarios { Estado = EstadosRegistro.Activo });
+        var responsables = api.ResponsablesAsync(idEstablecimiento, soloVigentes: true);
+        await Task.WhenAll(usuarios, responsables);
+        var ids = responsables.Result.Select(r => r.IdUsuario).ToHashSet();
+        return usuarios.Result
+            .Where(u => u.Rol == Rol.Contratista || (u.Rol is Rol.Ingeniero or Rol.Operario && ids.Contains(u.IdUsuario)))
+            .OrderBy(u => u.Rol == Rol.Contratista).ThenBy(u => u.NombreCompleto)
+            .ToList();
     }
 
-    public void Invalidar() => _carga = null;
+    public void InvalidarCatalogos() => _catalogos = null;
+    public void InvalidarEstablecimientos() => _establecimientos = null;
 
-    private async Task CargarInternoAsync()
+    private async Task CargarCatalogosAsync()
     {
-        _empresaCargada = sesion.IdEmpresaActiva;
-        string[] tipos = [Catalogos.Cultivos, Catalogos.TiposEvento, Catalogos.TiposTarea, Catalogos.Insumos, Catalogos.Maquinaria];
-        var cats = await Task.WhenAll(tipos.Select(api.CatalogoAsync));
-        for (var i = 0; i < tipos.Length; i++) CatalogosPorTipo[tipos[i]] = cats[i];
-
-        var usuarios = api.ListarAsync<Usuario>();
-        var est = api.ListarAsync<Establecimiento>();
-        var pot = api.ListarAsync<Potrero>();
-        var camp = api.ListarAsync<Campana>();
-        await Task.WhenAll(usuarios, est, pot, camp);
-        Usuarios = usuarios.Result.ToDictionary(x => x.IdUsuario);
-        Establecimientos = est.Result.ToDictionary(x => x.IdEstablecimiento);
-        Potreros = pot.Result.ToDictionary(x => x.IdPotrero);
-        Campanas = camp.Result.ToDictionary(x => x.IdCampana);
+        var c = api.CatalogoCompletoAsync<CatalogoResponse>(RutasCatalogo.Cultivos);
+        var te = api.CatalogoCompletoAsync<TipoEventoResponse>(RutasCatalogo.TiposEvento);
+        var tt = api.CatalogoCompletoAsync<CatalogoResponse>(RutasCatalogo.TiposTarea);
+        var i = api.CatalogoCompletoAsync<InsumoResponse>(RutasCatalogo.Insumos);
+        var m = api.CatalogoCompletoAsync<MaquinariaResponse>(RutasCatalogo.Maquinarias);
+        await Task.WhenAll(c, te, tt, i, m);
+        Cultivos = c.Result;
+        TiposEvento = te.Result;
+        TiposTarea = tt.Result;
+        Insumos = i.Result;
+        Maquinarias = m.Result;
     }
 
-    public List<ItemCatalogo> Catalogo(string tipo) => CatalogosPorTipo.GetValueOrDefault(tipo) ?? [];
-
-    public string NombreCatalogo(string tipo, string? id) =>
-        id is null ? "—" : Catalogo(tipo).FirstOrDefault(x => x.Id == id)?.Nombre ?? id;
-
-    public string Usuario(Guid? id) => id is { } g && Usuarios.TryGetValue(g, out var u) ? u.NombreCompleto : "—";
-    public string Potrero(Guid? id) => id is { } g && Potreros.TryGetValue(g, out var p) ? p.NombreCodigo : "—";
-    public string Campana(Guid? id) => id is { } g && Campanas.TryGetValue(g, out var c) ? c.NombreCampana : "—";
-    public string Establecimiento(Guid? id) => id is { } g && Establecimientos.TryGetValue(g, out var e) ? e.Nombre : "—";
-
-    public string EstablecimientoDePotrero(Guid idPotrero) =>
-        Potreros.TryGetValue(idPotrero, out var p) ? Establecimiento(p.IdEstablecimiento) : "—";
-
-    public string TipoEvento(string? id) => NombreCatalogo(Catalogos.TiposEvento, id);
-    public string TipoTarea(string? id) => NombreCatalogo(Catalogos.TiposTarea, id);
-    public string Cultivo(string? id) => NombreCatalogo(Catalogos.Cultivos, id);
-    public string Insumo(string? id) => NombreCatalogo(Catalogos.Insumos, id);
-    public string Maquinaria(string? id) => NombreCatalogo(Catalogos.Maquinaria, id);
+    /// <summary>Si la carga falla no queda cacheada la tarea fallida.</summary>
+    private static async Task Reintentable(Func<Task> carga, Action limpiar)
+    {
+        try { await carga(); }
+        catch { limpiar(); throw; }
+    }
 }

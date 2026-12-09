@@ -1,0 +1,197 @@
+@page "/potreros/nuevo"
+@page "/potreros/{Id:guid}/editar"
+@inherits SigaPage
+
+<PageTitle>@(Id is null ? "Nuevo potrero" : "Editar potrero") · SIGA</PageTitle>
+
+<RoleGate Permitidos="[Rol.AdminEmpresa]">
+    <nav aria-label="breadcrumb"><ol class="breadcrumb">
+        <li class="breadcrumb-item"><a href="establecimientos">Establecimientos</a></li>
+        @if (_establecimiento is { } est) { <li class="breadcrumb-item"><a href="establecimientos/@est.IdEstablecimiento">@est.Nombre</a></li> }
+        <li class="breadcrumb-item active">@(Id is null ? "Nuevo potrero" : _modelo.NombreCodigo)</li>
+    </ol></nav>
+    <h1 class="h3">@(Id is null ? "Nuevo potrero" : "Editar potrero")</h1>
+
+    @if (Cargando)
+    {
+        <Spinner />
+    }
+    else
+    {
+        <EditForm Model="_modelo" OnValidSubmit="GuardarAsync">
+            <DataAnnotationsValidator />
+            <div class="row g-4">
+                <div class="col-lg-4">
+                    @if (Id is null)
+                    {
+                        <div class="mb-3">
+                            <label class="form-label">Establecimiento *</label>
+                            <select class="form-select" value="@_modelo.IdEstablecimiento" @onchange="CambiarEstablecimientoAsync">
+                                <option value="@Guid.Empty">Seleccione…</option>
+                                @foreach (var e in L.Establecimientos.Where(e => e.Estado == EstadosRegistro.Activo))
+                                {
+                                    <option value="@e.IdEstablecimiento">@e.Nombre</option>
+                                }
+                            </select>
+                        </div>
+                    }
+                    <div class="mb-3">
+                        <label class="form-label">Nombre o código *</label>
+                        <InputText class="form-control" @bind-Value="_modelo.NombreCodigo" placeholder="P-01, Potrero del bajo…" />
+                        <ValidationMessage For="() => _modelo.NombreCodigo" />
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Superficie (ha)</label>
+                        <div class="input-group">
+                            <InputNumber class="form-control" @bind-Value="_modelo.SuperficieHa" step="0.01" />
+                            @if (_areaCalculada > 0)
+                            {
+                                <button type="button" class="btn btn-outline-secondary" title="Usar la superficie calculada del polígono" @onclick="() => _modelo.SuperficieHa = _areaCalculada">Usar @Num(_areaCalculada) ha</button>
+                            }
+                        </div>
+                        <ValidationMessage For="() => _modelo.SuperficieHa" />
+                        <div class="form-text">Si se deja vacía y hay polígono, la API la calcula a partir de los límites.</div>
+                    </div>
+                    @if (Id is not null)
+                    {
+                        <div class="mb-3">
+                            <label class="form-label">Estado</label>
+                            <InputSelect class="form-select" @bind-Value="_modelo.Estado">
+                                <option value="@EstadosRegistro.Activo">Activo</option>
+                                <option value="@EstadosRegistro.Inactivo">Inactivo</option>
+                            </InputSelect>
+                        </div>
+                    }
+                    <div class="card mb-3">
+                        <div class="card-body small">
+                            <div class="fw-semibold mb-1">Límites del potrero</div>
+                            @if (_vertices.Count >= 3)
+                            {
+                                <div>@_vertices.Count vértices · superficie calculada <strong>@Num(_areaCalculada) ha</strong></div>
+                            }
+                            else
+                            {
+                                <div class="text-muted">Dibuje el polígono en el mapa o importe un archivo.</div>
+                            }
+                            <label class="form-label mt-2 mb-0">Importar KML o GeoJSON</label>
+                            <InputFile class="form-control form-control-sm" accept=".kml,.geojson,.json" OnChange="ImportarAsync" />
+                            @if (_mensajeImport is not null) { <div class="mt-1 @(_importOk ? "text-success" : "text-danger")">@_mensajeImport</div> }
+                        </div>
+                    </div>
+                    <Alertas Error="@Error" Exito="@Exito" />
+                    <div class="d-flex gap-2">
+                        <button class="btn btn-primary" disabled="@(Guardando || _modelo.IdEstablecimiento == Guid.Empty)">Guardar</button>
+                        <a class="btn btn-secondary" href="@(Id is { } i ? $"potreros/{i}" : _modelo.IdEstablecimiento != Guid.Empty ? $"establecimientos/{_modelo.IdEstablecimiento}" : "potreros")">Cancelar</a>
+                    </div>
+                </div>
+                <div class="col-lg-8">
+                    <Mapa Modo="Mapa.ModoMapa.Poligono" Vertices="_vertices" VerticesChanged="CambiarVertices" Capas="_vecinos" Alto="560px" />
+                    <div class="small text-muted mt-1">En gris: otros potreros del establecimiento, como referencia.</div>
+                </div>
+            </div>
+        </EditForm>
+    }
+</RoleGate>
+
+@code {
+    [Parameter] public Guid? Id { get; set; }
+    [SupplyParameterFromQuery(Name = "establecimiento")] public Guid? EstablecimientoInicial { get; set; }
+
+    private GuardarPotreroRequest _modelo = new();
+    private EstablecimientoResponse? _establecimiento;
+    private List<double[]> _vertices = [];
+    private double _areaCalculada;
+    private List<CapaMapa?> _vecinos = [];
+    private string? _mensajeImport;
+    private bool _importOk;
+
+    protected override async Task CargarAsync()
+    {
+        await L.EstablecimientosAsync();
+        if (Id is { } id)
+        {
+            var p = await Api.PotreroAsync(id);
+            _modelo = new GuardarPotreroRequest
+            {
+                IdEstablecimiento = p.IdEstablecimiento, NombreCodigo = p.NombreCodigo, PoligonoLimites = p.PoligonoLimites,
+                SuperficieHa = p.SuperficieHa, Estado = p.Estado
+            };
+            _vertices = Geo.Vertices(p.PoligonoLimites);
+            _areaCalculada = Geo.AreaHa(p.PoligonoLimites);
+        }
+        else if (EstablecimientoInicial is { } e)
+        {
+            _modelo.IdEstablecimiento = e;
+        }
+        await CargarVecinosAsync();
+    }
+
+    private async Task CambiarEstablecimientoAsync(ChangeEventArgs e)
+    {
+        _modelo.IdEstablecimiento = Guid.TryParse(e.Value?.ToString(), out var g) ? g : Guid.Empty;
+        await EjecutarAsync(CargarVecinosAsync);
+    }
+
+    private async Task CargarVecinosAsync()
+    {
+        _establecimiento = L.Establecimientos.FirstOrDefault(x => x.IdEstablecimiento == _modelo.IdEstablecimiento);
+        if (_modelo.IdEstablecimiento == Guid.Empty) { _vecinos = []; return; }
+        var potreros = await Api.TodosLosPotrerosAsync(new FiltroPotreros { IdEstablecimiento = _modelo.IdEstablecimiento });
+        _vecinos = potreros.Where(p => p.IdPotrero != Id)
+            .Select(p => CapaMapa.DePoligono(p.PoligonoLimites, "#9e9e9e", p.NombreCodigo))
+            .Append(_vertices.Count == 0
+                ? CapaMapa.DePunto(_establecimiento?.CoordenadasCentroide?.Latitud, _establecimiento?.CoordenadasCentroide?.Longitud, "#1565c0", _establecimiento?.Nombre ?? "")
+                : null)
+            .ToList();
+    }
+
+    private void CambiarVertices(List<double[]> v)
+    {
+        _vertices = v;
+        _modelo.PoligonoLimites = Geo.DesdeVertices(v);
+        _areaCalculada = Geo.AreaHa(_modelo.PoligonoLimites);
+    }
+
+    private async Task ImportarAsync(InputFileChangeEventArgs e)
+    {
+        try
+        {
+            await using var s = e.File.OpenReadStream(5 * 1024 * 1024);
+            using var lector = new StreamReader(s);
+            var poligono = Geo.Importar(await lector.ReadToEndAsync(), e.File.Name);
+            _modelo.PoligonoLimites = poligono;
+            _vertices = Geo.Vertices(poligono);
+            _areaCalculada = Geo.AreaHa(poligono);
+            _modelo.SuperficieHa ??= _areaCalculada;
+            _importOk = true;
+            _mensajeImport = $"Importado «{e.File.Name}»: {_vertices.Count} vértices, {Num(_areaCalculada)} ha.";
+        }
+        catch (Exception ex) when (ex is FormatException or IOException or InvalidOperationException or KeyNotFoundException or IndexOutOfRangeException)
+        {
+            _importOk = false;
+            _mensajeImport = ex is FormatException ? ex.Message : $"No se pudo leer el archivo: {ex.Message}";
+        }
+    }
+
+    private async Task GuardarAsync()
+    {
+        _modelo.NombreCodigo = _modelo.NombreCodigo.Trim();
+        // El polígono dibujado reemplaza al importado; vacío elimina los límites.
+        _modelo.PoligonoLimites = _vertices.Count >= 3 ? _modelo.PoligonoLimites ?? Geo.DesdeVertices(_vertices) : null;
+        if (_vertices.Count is > 0 and < 3)
+        {
+            Error = "El polígono necesita al menos 3 vértices.";
+            return;
+        }
+        PotreroResponse? r = null;
+        var ok = await GuardarAsync(async () =>
+        {
+            r = Id is { } id ? await Api.ActualizarPotreroAsync(id, _modelo) : await Api.CrearPotreroAsync(_modelo);
+        }, "Potrero guardado.");
+        if (ok && r is not null)
+        {
+            L.InvalidarEstablecimientos();
+            Nav.NavigateTo($"potreros/{r.IdPotrero}");
+        }
+    }
+}

@@ -1,0 +1,30 @@
+@{ var cambios = AuditoriaFormato.Cambios(Registro); }
+@if (cambios.Count == 0)
+{
+    <span class="text-muted">—</span>
+}
+else
+{
+    <ul class="list-unstyled mb-0 cambios">
+        @foreach (var c in cambios.Take(Maximo ?? int.MaxValue))
+        {
+            <li>
+                <span class="text-muted">@AuditoriaFormato.Campo(c.Campo):</span>
+                @if (Registro.DatosAnteriores is not null)
+                {
+                    <del class="text-danger-emphasis">@AuditoriaFormato.Valor(c.Antes)</del><span> → </span>
+                }
+                <span class="text-success-emphasis">@AuditoriaFormato.Valor(c.Despues)</span>
+            </li>
+        }
+        @if (Maximo is { } m && cambios.Count > m)
+        {
+            <li class="text-muted">… y @(cambios.Count - m) campo(s) más</li>
+        }
+    </ul>
+}
+
+@code {
+    [Parameter, EditorRequired] public AuditoriaResponse Registro { get; set; } = default!;
+    [Parameter] public int? Maximo { get; set; }
+}

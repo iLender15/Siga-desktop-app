@@ -4,29 +4,33 @@ using siga_desktop.Models;
 namespace siga_desktop.Services;
 
 /// <summary>
-/// Estado de sesión por circuito Blazor: usuario autenticado, tokens y empresa (tenant) activa.
+/// Estado de sesión por circuito Blazor: usuario autenticado (un único rol), tokens JWT y perfil.
 /// Se persiste cifrado en sessionStorage para sobrevivir a recargas de página.
 /// </summary>
 public class SessionState(ProtectedSessionStorage storage, ILogger<SessionState> logger)
 {
-    private const string Clave = "siga.sesion";
+    private const string Clave = "siga.sesion.v2";
     private bool _restaurada;
 
-    public Usuario? Usuario { get; private set; }
     public string? AccessToken { get; private set; }
     public string? RefreshToken { get; private set; }
     public DateTimeOffset ExpiraEn { get; private set; }
+    public PerfilResponse? Perfil { get; private set; }
 
-    /// <summary>Empresa sobre la que se opera. Fija para usuarios de empresa; seleccionable por el SuperAdmin.</summary>
-    public Guid? IdEmpresaActiva { get; private set; }
+    /// <summary>Serializa las renovaciones del refresh token dentro del circuito (el token rota en cada uso).</summary>
+    public SemaphoreSlim CandadoRenovacion { get; } = new(1, 1);
 
-    public bool Autenticado => Usuario is not null && AccessToken is not null;
+    public bool Autenticado => Perfil is not null && AccessToken is not null;
+    public Guid IdUsuario => Perfil?.IdUsuario ?? Guid.Empty;
+    public string Nombre => Perfil?.NombreCompleto ?? "";
+    public Rol? Rol => Perfil?.Rol;
+    public Guid? IdEmpresa => Perfil?.IdEmpresa;
+    public bool EsSuperAdmin => Rol == Models.Rol.SuperAdmin;
+    public bool EsContratista => Rol == Models.Rol.Contratista;
 
     public event Action? Cambio;
 
-    public bool TieneRol(params Rol[] roles) => Usuario is not null && Usuario.Roles.Any(roles.Contains);
-
-    public bool EsSuperAdmin => TieneRol(Rol.AdministradorGeneral);
+    public bool TieneRol(params Rol[] roles) => Rol is { } r && roles.Contains(r);
 
     public async Task RestaurarAsync()
     {
@@ -35,13 +39,13 @@ public class SessionState(ProtectedSessionStorage storage, ILogger<SessionState>
         try
         {
             var r = await storage.GetAsync<DatosSesion>(Clave);
-            if (r.Success && r.Value is { } d)
+            if (r.Success && r.Value is { } d && d.RefreshExpiraEn > DateTimeOffset.UtcNow)
             {
-                Usuario = d.Usuario;
                 AccessToken = d.AccessToken;
                 RefreshToken = d.RefreshToken;
                 ExpiraEn = d.ExpiraEn;
-                IdEmpresaActiva = d.IdEmpresaActiva;
+                Perfil = d.Perfil;
+                _refreshExpiraEn = d.RefreshExpiraEn;
             }
         }
         catch (Exception ex)
@@ -51,39 +55,41 @@ public class SessionState(ProtectedSessionStorage storage, ILogger<SessionState>
         }
     }
 
-    public async Task IniciarAsync(AuthResponse auth)
+    private DateTimeOffset _refreshExpiraEn;
+
+    /// <summary>Guarda los tokens del login; el perfil se completa luego con <see cref="EstablecerPerfilAsync"/>.</summary>
+    public Task ActualizarTokensAsync(LoginResponse login)
     {
-        Usuario = auth.Usuario;
-        AccessToken = auth.AccessToken;
-        RefreshToken = auth.RefreshToken;
-        ExpiraEn = auth.ExpiraEn;
-        IdEmpresaActiva ??= auth.Usuario.IdEmpresa;
-        await PersistirAsync();
-        Cambio?.Invoke();
+        AccessToken = login.AccessToken;
+        RefreshToken = login.RefreshToken;
+        ExpiraEn = login.ExpiraEnUtc;
+        _refreshExpiraEn = login.RefreshExpiraEnUtc;
+        // Tras una renovación el rol pudo cambiar; se refleja en el perfil en memoria.
+        if (Perfil is not null && Perfil.Rol != login.Rol) Perfil = Perfil with { Rol = login.Rol };
+        return PersistirAsync();
     }
 
-    public async Task SeleccionarEmpresaAsync(Guid? idEmpresa)
+    public async Task EstablecerPerfilAsync(PerfilResponse perfil)
     {
-        if (!EsSuperAdmin) return;
-        IdEmpresaActiva = idEmpresa;
+        Perfil = perfil;
         await PersistirAsync();
         Cambio?.Invoke();
     }
 
     public async Task CerrarAsync()
     {
-        Usuario = null;
+        var habia = Perfil is not null || AccessToken is not null;
+        Perfil = null;
         AccessToken = RefreshToken = null;
-        IdEmpresaActiva = null;
         try { await storage.DeleteAsync(Clave); } catch { /* circuito desconectado */ }
-        Cambio?.Invoke();
+        if (habia) Cambio?.Invoke();
     }
 
     private async Task PersistirAsync()
     {
         try
         {
-            await storage.SetAsync(Clave, new DatosSesion(Usuario, AccessToken, RefreshToken, ExpiraEn, IdEmpresaActiva));
+            await storage.SetAsync(Clave, new DatosSesion(AccessToken, RefreshToken, ExpiraEn, _refreshExpiraEn, Perfil));
         }
         catch (Exception ex)
         {
@@ -91,5 +97,5 @@ public class SessionState(ProtectedSessionStorage storage, ILogger<SessionState>
         }
     }
 
-    private record DatosSesion(Usuario? Usuario, string? AccessToken, string? RefreshToken, DateTimeOffset ExpiraEn, Guid? IdEmpresaActiva);
+    private sealed record DatosSesion(string? AccessToken, string? RefreshToken, DateTimeOffset ExpiraEn, DateTimeOffset RefreshExpiraEn, PerfilResponse? Perfil);
 }

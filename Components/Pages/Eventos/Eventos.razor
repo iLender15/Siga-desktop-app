@@ -1,105 +1,184 @@
 @page "/eventos"
 @inherits SigaPage
 
-<PageTitle>Eventos · SIGA</PageTitle>
+<PageTitle>Eventos de campo · SIGA</PageTitle>
 
-<div class="encabezado">
-    <div>
-        <h1 class="mb-0">Eventos de campo</h1>
-        <div class="text-muted small">RF-11 · Malezas, plagas, enfermedades y eventos climáticos registrados desde la app móvil</div>
-    </div>
-</div>
-
-<Alertas Error="@Error" />
-
-<div class="row g-2 mb-3">
-    <div class="col-md-3">
-        <select class="form-select" @bind="_fEst">
-            <option value="@Guid.Empty">Todos los establecimientos</option>
-            @foreach (var e in L.Establecimientos.Values.OrderBy(e => e.Nombre))
+<RoleGate Permitidos="Roles.Lectura">
+    <div class="d-flex justify-content-between align-items-center mb-3">
+        <h1 class="h3 mb-0">Eventos de campo</h1>
+        <div class="d-flex gap-2">
+            <div class="btn-group">
+                <button class="btn btn-outline-secondary @(_vista == 0 ? "active" : "")" @onclick="() => _vista = 0">Tabla</button>
+                <button class="btn btn-outline-secondary @(_vista == 1 ? "active" : "")" @onclick="() => _vista = 1">Mapa</button>
+            </div>
+            <button class="btn btn-outline-secondary" disabled="@(_pagina.TotalItems == 0 || Guardando)" @onclick="ExportarAsync">Exportar CSV</button>
+            @if (Puede(Roles.PersonalEmpresa))
             {
-                <option value="@e.IdEstablecimiento">@e.Nombre</option>
+                <a class="btn btn-primary" href="eventos/nuevo">Registrar evento</a>
             }
-        </select>
-    </div>
-    <div class="col-md-3">
-        <select class="form-select" @bind="_fTipo">
-            <option value="">Todos los tipos</option>
-            @foreach (var g in L.Catalogo(Catalogos.TiposEvento).GroupBy(t => t.Categoria))
-            {
-                <optgroup label="@g.Key">
-                    @foreach (var t in g)
-                    {
-                        <option value="@t.Id">@t.Nombre</option>
-                    }
-                </optgroup>
-            }
-        </select>
-    </div>
-    <div class="col-md-3">
-        <select class="form-select" @bind="_fRes">
-            <option value="">Cualquier resolución</option>
-            <option value="abiertos">Sin resolver</option>
-            @foreach (var r in Enum.GetValues<EstadoResolucion>())
-            {
-                <option value="@r">@r.Texto()</option>
-            }
-        </select>
-    </div>
-    <div class="col-md-3 d-flex align-items-center">
-        <div class="form-check form-switch">
-            <input class="form-check-input" type="checkbox" id="soloCurso" @bind="_soloEnCurso" />
-            <label class="form-check-label" for="soloCurso">Sólo campañas en curso</label>
         </div>
     </div>
-</div>
 
-@if (Cargando)
-{
-    <Spinner />
-}
-else
-{
-    <div class="card">
-        <table class="table table-hover mb-0 align-middle">
-            <thead><tr><th>Fecha</th><th>Tipo</th><th>Agente</th><th>Potrero</th><th>Campaña</th><th>Severidad</th><th>Registró</th><th>Resolución</th></tr></thead>
-            <tbody>
-                @foreach (var e in Filtrados)
-                {
-                    <tr class="fila-clic" @onclick='() => Nav.NavigateTo($"eventos/{e.IdEvento}")'>
-                        <td class="text-nowrap">@Fecha(e.FechaHoraOcurrencia)</td>
-                        <td>@L.TipoEvento(e.IdTipoEvento)</td>
-                        <td>@e.SubtipoAgente</td>
-                        <td>@L.Potrero(e.IdPotrero) <span class="small text-muted">@L.EstablecimientoDePotrero(e.IdPotrero)</span></td>
-                        <td>@L.Campana(e.IdCampana)</td>
-                        <td><Badge Valor="e.Severidad" /></td>
-                        <td>@L.Usuario(e.IdUsuarioRegistro)</td>
-                        <td><Badge Valor="e.EstadoResolucion" /></td>
-                    </tr>
-                }
-                @if (!Filtrados.Any())
-                {
-                    <tr><td colspan="8" class="text-muted">No hay eventos con estos filtros.</td></tr>
-                }
-            </tbody>
-        </table>
+    <div class="row g-2 mb-3">
+        <div class="col-md-3">
+            <select class="form-select" @bind="_filtro.IdEstablecimiento" @bind:after="CambioEstablecimientoAsync">
+                <option value="">Todos los establecimientos</option>
+                @foreach (var e in L.Establecimientos) { <option value="@e.IdEstablecimiento">@e.Nombre</option> }
+            </select>
+        </div>
+        <div class="col-md-2">
+            <select class="form-select" @bind="_filtro.IdPotrero" @bind:after="() => IrAAsync(1)" disabled="@(_potreros.Count == 0)">
+                <option value="">Todos los potreros</option>
+                @foreach (var p in _potreros) { <option value="@p.IdPotrero">@p.NombreCodigo</option> }
+            </select>
+        </div>
+        <div class="col-md-2">
+            <select class="form-select" @bind="_filtro.Categoria" @bind:after="() => IrAAsync(1)">
+                <option value="">Biológicos y climáticos</option>
+                @foreach (var c in CategoriasEvento.Todas) { <option value="@c">@CategoriasEvento.Texto(c)</option> }
+            </select>
+        </div>
+        <div class="col-md-2">
+            <select class="form-select" @bind="_filtro.IdTipoEvento" @bind:after="() => IrAAsync(1)">
+                <option value="">Todos los tipos</option>
+                @foreach (var t in L.TiposEvento.Where(t => _filtro.Categoria is null or "" || t.Categoria == _filtro.Categoria)) { <option value="@t.Id">@t.Nombre</option> }
+            </select>
+        </div>
+        <div class="col-md-3">
+            <select class="form-select" @bind="_filtro.EstadoResolucion" @bind:after="() => IrAAsync(1)">
+                <option value="">Cualquier resolución</option>
+                @foreach (var s in EstadosResolucion.Todos) { <option value="@s">@s</option> }
+            </select>
+        </div>
+        <div class="col-md-2">
+            <select class="form-select" @bind="_filtro.Severidad" @bind:after="() => IrAAsync(1)">
+                <option value="">Toda severidad</option>
+                @foreach (var s in Severidades.Todas) { <option value="@s">@Severidades.Texto(s)</option> }
+            </select>
+        </div>
+        <div class="col-md-2"><input type="date" class="form-control" title="Desde" @bind="_filtro.Desde" @bind:after="() => IrAAsync(1)" /></div>
+        <div class="col-md-2"><input type="date" class="form-control" title="Hasta" @bind="_filtro.Hasta" @bind:after="() => IrAAsync(1)" /></div>
+        <div class="col-md-3 d-flex align-items-center">
+            <div class="form-check">
+                <input class="form-check-input" type="checkbox" id="nv" @bind="_filtro.IncluirNoVigentes" @bind:after="() => IrAAsync(1)" />
+                <label class="form-check-label" for="nv">Incluir anulados y sustituidos</label>
+            </div>
+        </div>
     </div>
-    <div class="small text-muted mt-2">@Filtrados.Count() de @_eventos.Count eventos</div>
-}
+
+    <Alertas Error="@Error" Exito="@Exito" />
+
+    @if (Cargando)
+    {
+        <Spinner />
+    }
+    else if (_vista == 1)
+    {
+        <Mapa Capas="_capas" Alto="600px" />
+        <div class="small text-muted mt-1">
+            Severidad:
+            @foreach (var s in Severidades.Todas) { <span class="leyenda ms-2" style="background:@CapaMapa.ColorSeveridad(s)"></span> @Severidades.Texto(s) }
+            · Se muestran los eventos de la página actual (@_pagina.Items.Count de @_pagina.TotalItems).
+        </div>
+        <Paginador Pagina="_pagina.Pagina" TotalPaginas="_pagina.TotalPaginas" TotalItems="_pagina.TotalItems" IrA="IrAAsync" />
+    }
+    else
+    {
+        <div class="table-responsive">
+            <table class="table table-hover align-middle">
+                <thead><tr><th>Ocurrencia</th><th>Tipo / agente</th><th>Establecimiento › Potrero</th><th>Severidad</th><th>Resolución</th><th>Registró</th><th class="text-center" title="Fotos / tareas">📷 / 🛠</th></tr></thead>
+                <tbody>
+                    @foreach (var e in _pagina.Items)
+                    {
+                        <tr class="@(e.EstadoRegistro != EstadosRegistro.Activo ? "text-muted" : "")">
+                            <td class="text-nowrap"><a href="eventos/@e.IdEvento">@Fecha(e.FechaHoraOcurrencia)</a></td>
+                            <td>@e.TipoEvento <Badge Valor="@e.CategoriaEvento" /><div class="small text-muted">@e.SubtipoAgente</div></td>
+                            <td>@e.NombreEstablecimiento › @e.NombrePotrero<div class="small text-muted">@e.NombreCampana</div></td>
+                            <td><Badge Valor="@e.Severidad" /></td>
+                            <td><Badge Valor="@e.EstadoResolucion" /> @if (e.EstadoRegistro != EstadosRegistro.Activo) { <Badge Valor="@e.EstadoRegistro" /> }</td>
+                            <td class="small">@e.NombreUsuarioRegistro</td>
+                            <td class="text-center small">@e.CantidadFotografias / @e.CantidadTareas</td>
+                        </tr>
+                    }
+                    @if (_pagina.Items.Count == 0) { <tr><td colspan="7" class="text-muted">Sin eventos para los filtros indicados.</td></tr> }
+                </tbody>
+            </table>
+        </div>
+        <Paginador Pagina="_pagina.Pagina" TotalPaginas="_pagina.TotalPaginas" TotalItems="_pagina.TotalItems" IrA="IrAAsync" />
+    }
+</RoleGate>
 
 @code {
-    private List<Evento> _eventos = [];
-    private Guid _fEst;
-    private string _fTipo = "", _fRes = "";
-    private bool _soloEnCurso;
+    [SupplyParameterFromQuery(Name = "potrero")] public Guid? PotreroInicial { get; set; }
+    [SupplyParameterFromQuery(Name = "resolucion")] public string? ResolucionInicial { get; set; }
 
-    private IEnumerable<Evento> Filtrados => _eventos
-        .Where(e => _fEst == Guid.Empty || (L.Potreros.TryGetValue(e.IdPotrero, out var p) && p.IdEstablecimiento == _fEst))
-        .Where(e => _fTipo == "" || e.IdTipoEvento == _fTipo)
-        .Where(e => _fRes == "" || (_fRes == "abiertos" ? e.EstadoResolucion != EstadoResolucion.Resuelto : e.EstadoResolucion.ToString() == _fRes))
-        .Where(e => !_soloEnCurso || (L.Campanas.TryGetValue(e.IdCampana, out var c) && c.EstadoCampana == EstadoCampana.EnCurso))
-        .OrderByDescending(e => e.FechaHoraOcurrencia);
+    private readonly FiltroEventos _filtro = new() { Tamano = 50 };
+    private PaginaResultado<EventoResponse> _pagina = PaginaResultado<EventoResponse>.Vacia();
+    private List<PotreroResponse> _potreros = [];
+    private List<CapaMapa?> _capas = [];
+    private int _vista;
+    private bool _inicializado;
 
-    protected override async Task CargarAsync() =>
-        _eventos = await Api.ListarAsync<Evento>(("Estado", EstadoRegistro.Activo));
+    protected override async Task CargarAsync()
+    {
+        if (!Puede(Roles.Lectura)) return;
+        if (!_inicializado)
+        {
+            _inicializado = true;
+            await L.TodoAsync();
+            _filtro.EstadoResolucion = ResolucionInicial;
+            if (PotreroInicial is { } idp)
+            {
+                var p = await Api.PotreroAsync(idp);
+                _filtro.IdEstablecimiento = p.IdEstablecimiento;
+                _potreros = await Api.TodosLosPotrerosAsync(new FiltroPotreros { IdEstablecimiento = p.IdEstablecimiento });
+                _filtro.IdPotrero = idp;
+            }
+        }
+        _pagina = await Api.EventosAsync(_filtro);
+        _capas = _pagina.Items.Select(e => CapaMapa.DePunto(e.Ubicacion?.Latitud, e.Ubicacion?.Longitud, CapaMapa.ColorSeveridad(e.Severidad),
+            $"{e.TipoEvento} — {e.NombrePotrero}", $"{Fecha(e.FechaHoraOcurrencia)} · {Severidades.Texto(e.Severidad)} · {e.EstadoResolucion}", $"eventos/{e.IdEvento}")).ToList();
+    }
+
+    private async Task CambioEstablecimientoAsync()
+    {
+        _filtro.IdPotrero = null;
+        _potreros = _filtro.IdEstablecimiento is { } id ? await Api.TodosLosPotrerosAsync(new FiltroPotreros { IdEstablecimiento = id }) : [];
+        await IrAAsync(1);
+    }
+
+    private async Task IrAAsync(int p)
+    {
+        _filtro.Pagina = p;
+        await RecargarAsync();
+    }
+
+    private Task ExportarAsync() => GuardarAsync(async () =>
+    {
+        var f = new FiltroEventos
+        {
+            IdEstablecimiento = _filtro.IdEstablecimiento, IdPotrero = _filtro.IdPotrero, Categoria = _filtro.Categoria, IdTipoEvento = _filtro.IdTipoEvento,
+            EstadoResolucion = _filtro.EstadoResolucion, Severidad = _filtro.Severidad, Desde = _filtro.Desde, Hasta = _filtro.Hasta,
+            IncluirNoVigentes = _filtro.IncluirNoVigentes
+        };
+        var todos = await Api.TodosLosEventosAsync(f);
+        await Exportar.CsvAsync("eventos", todos,
+            new Columna<EventoResponse>("Ocurrencia", e => e.FechaHoraOcurrencia),
+            new("Sincronización", e => e.FechaHoraSincronizacion),
+            new("Establecimiento", e => e.NombreEstablecimiento),
+            new("Potrero", e => e.NombrePotrero),
+            new("Campaña", e => e.NombreCampana),
+            new("Categoría", e => CategoriasEvento.Texto(e.CategoriaEvento)),
+            new("Tipo", e => e.TipoEvento),
+            new("Agente / subtipo", e => e.SubtipoAgente),
+            new("Severidad", e => Severidades.Texto(e.Severidad)),
+            new("Resolución", e => e.EstadoResolucion),
+            new("Latitud", e => e.Ubicacion?.Latitud),
+            new("Longitud", e => e.Ubicacion?.Longitud),
+            new("Descripción", e => e.Descripcion),
+            new("Registró", e => e.NombreUsuarioRegistro),
+            new("Fotografías", e => e.CantidadFotografias),
+            new("Tareas", e => e.CantidadTareas),
+            new("Registro", e => e.EstadoRegistro));
+    }, "Exportación generada.");
 }

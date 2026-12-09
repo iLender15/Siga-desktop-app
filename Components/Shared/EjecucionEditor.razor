@@ -1,0 +1,129 @@
+@inject Lookup L
+@* Datos de ejecución de una tarea (RF-16, HU-06): fechas, mano de obra, insumos con dosis y maquinaria con costos. *@
+
+<div class="row g-2 mb-3">
+    <div class="col-md-4">
+        <label class="form-label small mb-0">Inicio</label>
+        <InputFechaHora @bind-Value="Modelo.FechaHoraInicio" Clase="form-control-sm" HastaAhora />
+    </div>
+    <div class="col-md-4">
+        <label class="form-label small mb-0">Finalización *</label>
+        <InputFechaHora @bind-Value="Modelo.FechaHoraRealizacion" Clase="form-control-sm" HastaAhora />
+    </div>
+    <div class="col-md-4">
+        <label class="form-label small mb-0">Mano de obra / servicio (US$)</label>
+        <input type="number" step="0.01" min="0" class="form-control form-control-sm" @bind="Modelo.CostoManoObraServicio" />
+    </div>
+    @if (Ejecutores.Count > 0)
+    {
+        <div class="col-md-6">
+            <label class="form-label small mb-0">Realizada por</label>
+            <select class="form-select form-select-sm" @bind="Modelo.IdUsuarioEjecutor">
+                <option value="">El ejecutor asignado</option>
+                @foreach (var u in Ejecutores) { <option value="@u.IdUsuario">@u.NombreCompleto (@u.Rol.Texto())</option> }
+            </select>
+        </div>
+    }
+</div>
+
+<div class="fw-semibold small">Insumos aplicados</div>
+<table class="table table-sm align-middle mb-1">
+    <thead class="small"><tr><th style="min-width:180px">Insumo</th><th>Cantidad</th><th>Unidad</th><th>Dosis / ha</th><th>Costo unit. (US$)</th><th class="text-end">Subtotal</th><th></th></tr></thead>
+    <tbody>
+        @foreach (var i in Modelo.Insumos)
+        {
+            var fila = i;
+            var cat = L.Insumos.FirstOrDefault(x => x.Id == fila.IdInsumo);
+            <tr>
+                <td>
+                    <select class="form-select form-select-sm" value="@fila.IdInsumo" @onchange="e => ElegirInsumo(fila, e)">
+                        <option value="@Guid.Empty">Seleccione…</option>
+                        @foreach (var x in L.Insumos.Where(x => x.Estado == EstadosRegistro.Activo || x.Id == fila.IdInsumo)) { <option value="@x.Id">@x.Nombre (@x.Tipo)</option> }
+                    </select>
+                </td>
+                <td><input type="number" step="0.001" min="0" class="form-control form-control-sm" value="@fila.CantidadUtilizada" @onchange="e => CambiarCantidad(fila, e)" /></td>
+                <td><input class="form-control form-control-sm" style="width:80px" @bind="fila.UnidadMedida" placeholder="@cat?.UnidadMedida" /></td>
+                <td><input type="number" step="0.001" min="0" class="form-control form-control-sm" @bind="fila.DosisPorHa" /></td>
+                <td><input type="number" step="0.01" min="0" class="form-control form-control-sm" @bind="fila.CostoUnitario" placeholder="@cat?.PrecioReferencia" /></td>
+                <td class="text-end small text-nowrap">@Dinero((decimal)(fila.CantidadUtilizada ?? 0) * (fila.CostoUnitario ?? cat?.PrecioReferencia ?? 0))</td>
+                <td><button type="button" class="btn btn-sm btn-link text-danger" title="Quitar" @onclick="() => Modelo.Insumos.Remove(fila)">✕</button></td>
+            </tr>
+        }
+    </tbody>
+</table>
+<button type="button" class="btn btn-sm btn-outline-secondary mb-3" @onclick="() => Modelo.Insumos.Add(new InsumoEjecucionRequest())">+ Agregar insumo</button>
+
+<div class="fw-semibold small">Maquinaria utilizada</div>
+<table class="table table-sm align-middle mb-1">
+    <thead class="small"><tr><th style="min-width:180px">Máquina</th><th>Horas / ha trabajadas</th><th>Costo (US$)</th><th></th></tr></thead>
+    <tbody>
+        @foreach (var m in Modelo.Maquinarias)
+        {
+            var fila = m;
+            var cat = L.Maquinarias.FirstOrDefault(x => x.Id == fila.IdMaquinaria);
+            <tr>
+                <td>
+                    <select class="form-select form-select-sm" @bind="fila.IdMaquinaria">
+                        <option value="@Guid.Empty">Seleccione…</option>
+                        @foreach (var x in L.Maquinarias.Where(x => x.Estado == EstadosRegistro.Activo || x.Id == fila.IdMaquinaria)) { <option value="@x.Id">@x.Nombre (@UnidadesCobro.Texto(x.UnidadCobro))</option> }
+                    </select>
+                </td>
+                <td>
+                    <div class="input-group input-group-sm">
+                        <input type="number" step="0.01" min="0" class="form-control" @bind="fila.HorasHectareasTrabajadas" />
+                        <span class="input-group-text">@UnidadesCobro.Texto(cat?.UnidadCobro)</span>
+                    </div>
+                </td>
+                <td><input type="number" step="0.01" min="0" class="form-control form-control-sm" @bind="fila.CostoAsociado" placeholder="@(cat?.CostoReferencia is { } r && fila.HorasHectareasTrabajadas is { } h ? (r * (decimal)h).ToString("0.00") : "")" /></td>
+                <td><button type="button" class="btn btn-sm btn-link text-danger" title="Quitar" @onclick="() => Modelo.Maquinarias.Remove(fila)">✕</button></td>
+            </tr>
+        }
+    </tbody>
+</table>
+<button type="button" class="btn btn-sm btn-outline-secondary mb-3" @onclick="() => Modelo.Maquinarias.Add(new MaquinariaEjecucionRequest())">+ Agregar maquinaria</button>
+
+<div class="text-end small">
+    Costo estimado: <strong>@Dinero(Total)</strong>
+    <div class="text-muted">Los valores vacíos se completan con los precios de referencia del catálogo; la API calcula el costo definitivo.</div>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public RegistrarEjecucionRequest Modelo { get; set; } = new();
+    /// <summary>Superficie del potrero, para calcular la dosis por hectárea.</summary>
+    [Parameter] public double SuperficieHa { get; set; }
+    /// <summary>Si no está vacía, permite registrar la ejecución en nombre de otro usuario.</summary>
+    [Parameter] public List<UsuarioResponse> Ejecutores { get; set; } = [];
+
+    private decimal Total =>
+        Modelo.CostoManoObraServicio
+        + Modelo.Insumos.Sum(i => (decimal)(i.CantidadUtilizada ?? 0) * (i.CostoUnitario ?? L.Insumos.FirstOrDefault(x => x.Id == i.IdInsumo)?.PrecioReferencia ?? 0))
+        + Modelo.Maquinarias.Sum(m => m.CostoAsociado ?? (decimal)(m.HorasHectareasTrabajadas ?? 0) * (L.Maquinarias.FirstOrDefault(x => x.Id == m.IdMaquinaria)?.CostoReferencia ?? 0));
+
+    protected override Task OnInitializedAsync() => L.CatalogosAsync();
+
+    private void ElegirInsumo(InsumoEjecucionRequest fila, ChangeEventArgs e)
+    {
+        fila.IdInsumo = Guid.TryParse(e.Value?.ToString(), out var g) ? g : Guid.Empty;
+        var cat = L.Insumos.FirstOrDefault(x => x.Id == fila.IdInsumo);
+        fila.UnidadMedida = cat?.UnidadMedida;
+    }
+
+    private void CambiarCantidad(InsumoEjecucionRequest fila, ChangeEventArgs e)
+    {
+        fila.CantidadUtilizada = double.TryParse(e.Value?.ToString(), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v) ? v : null;
+        if (SuperficieHa > 0 && fila.CantidadUtilizada is { } c) fila.DosisPorHa = Math.Round(c / SuperficieHa, 4);
+    }
+
+    private static string Dinero(decimal v) => $"US$ {v:N2}";
+
+    /// <summary>Valida y normaliza antes de enviar. Devuelve un mensaje de error o null.</summary>
+    public static string? Validar(RegistrarEjecucionRequest m)
+    {
+        if (m.FechaHoraRealizacion is null) return "Indique la fecha y hora de finalización.";
+        if (m.FechaHoraInicio is { } i && i > m.FechaHoraRealizacion) return "El inicio no puede ser posterior a la finalización.";
+        if (m.Insumos.Any(x => x.IdInsumo == Guid.Empty || x.CantidadUtilizada is not > 0)) return "Cada insumo necesita producto y cantidad mayor a 0.";
+        if (m.Maquinarias.Any(x => x.IdMaquinaria == Guid.Empty || x.HorasHectareasTrabajadas is not > 0)) return "Cada máquina necesita equipo y horas/hectáreas mayores a 0.";
+        foreach (var x in m.Insumos) if (string.IsNullOrWhiteSpace(x.UnidadMedida)) x.UnidadMedida = null;
+        return null;
+    }
+}

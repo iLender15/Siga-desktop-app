@@ -1,0 +1,22 @@
+@* Fecha y hora en hora de Uruguay, independiente de la zona horaria del servidor. *@
+<input type="datetime-local" class="form-control @Clase" value="@Texto" max="@Max" @onchange="Cambio" disabled="@Deshabilitado" id="@Id" />
+
+@code {
+    [Parameter] public DateTimeOffset? Value { get; set; }
+    [Parameter] public EventCallback<DateTimeOffset?> ValueChanged { get; set; }
+    [Parameter] public string? Clase { get; set; }
+    [Parameter] public string? Id { get; set; }
+    [Parameter] public bool Deshabilitado { get; set; }
+    /// <summary>Impide elegir fechas futuras.</summary>
+    [Parameter] public bool HastaAhora { get; set; }
+
+    private string Texto => Value is { } v ? Hora.ALocal(v).ToString("yyyy-MM-ddTHH:mm") : "";
+    private string? Max => HastaAhora ? Hora.Ahora.ToString("yyyy-MM-ddTHH:mm") : null;
+
+    private Task Cambio(ChangeEventArgs e)
+    {
+        DateTimeOffset? nuevo = DateTime.TryParse(e.Value?.ToString(), System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.None, out var d) ? Hora.DesdeLocal(d) : null;
+        return ValueChanged.InvokeAsync(nuevo);
+    }
+}

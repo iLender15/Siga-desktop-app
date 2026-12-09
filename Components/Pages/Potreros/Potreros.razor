@@ -1,0 +1,121 @@
+@page "/potreros"
+@inherits SigaPage
+
+<PageTitle>Potreros · SIGA</PageTitle>
+
+<RoleGate Permitidos="Roles.Lectura">
+    <div class="d-flex justify-content-between align-items-center mb-3">
+        <h1 class="h3 mb-0">Potreros</h1>
+        <div class="d-flex gap-2">
+            <button class="btn btn-outline-secondary" disabled="@(_pagina.TotalItems == 0)" @onclick="ExportarAsync">Exportar CSV</button>
+            @if (Puede(Rol.AdminEmpresa))
+            {
+                <a class="btn btn-primary" href="potreros/nuevo@(_filtro.IdEstablecimiento is { } e ? $"?establecimiento={e}" : "")">Nuevo potrero</a>
+            }
+        </div>
+    </div>
+
+    <div class="row g-2 mb-3">
+        <div class="col-md-4">
+            <select class="form-select" @bind="_filtro.IdEstablecimiento" @bind:after="() => IrAAsync(1)">
+                <option value="">Todos los establecimientos</option>
+                @foreach (var e in L.Establecimientos) { <option value="@e.IdEstablecimiento">@e.Nombre</option> }
+            </select>
+        </div>
+        <div class="col-md-3"><input class="form-control" placeholder="Buscar por código" @bind="_filtro.Texto" @bind:after="() => IrAAsync(1)" /></div>
+        <div class="col-md-3">
+            <select class="form-select" @bind="_situacion" @bind:after="() => IrAAsync(1)">
+                <option value="">Cualquier situación</option>
+                <option value="con">Con cultivo activo</option>
+                <option value="sin">Sin cultivo activo / en descanso</option>
+            </select>
+        </div>
+        <div class="col-md-2 d-flex align-items-center">
+            <div class="form-check">
+                <input class="form-check-input" type="checkbox" id="inact" @bind="_filtro.IncluirInactivos" @bind:after="() => IrAAsync(1)" />
+                <label class="form-check-label" for="inact">Inactivos</label>
+            </div>
+        </div>
+    </div>
+
+    <Alertas Error="@Error" Exito="@Exito" />
+
+    @if (Cargando)
+    {
+        <Spinner />
+    }
+    else
+    {
+        <div class="row g-3">
+            <div class="col-xl-6">
+                <table class="table table-hover table-sm align-middle">
+                    <thead><tr><th>Potrero</th><th>Establecimiento</th><th class="text-end">Superficie</th><th>Situación</th><th class="text-end">Campañas</th></tr></thead>
+                    <tbody>
+                        @foreach (var p in _pagina.Items)
+                        {
+                            <tr class="@(p.Estado != EstadosRegistro.Activo ? "text-muted" : "")">
+                                <td><a class="fw-semibold" href="potreros/@p.IdPotrero">@p.NombreCodigo</a></td>
+                                <td>@p.NombreEstablecimiento</td>
+                                <td class="text-end">@Ha(p.SuperficieHa)</td>
+                                <td class="small">@if (p.CampanaEnCurso is { } c) { <a href="campanas/@c.IdCampana">@c.Cultivo · @c.NombreCampana</a> } else { @p.Situacion }</td>
+                                <td class="text-end">@p.CantidadCampanas</td>
+                            </tr>
+                        }
+                        @if (_pagina.Items.Count == 0) { <tr><td colspan="5" class="text-muted">Sin potreros.</td></tr> }
+                    </tbody>
+                </table>
+                <Paginador Pagina="_pagina.Pagina" TotalPaginas="_pagina.TotalPaginas" TotalItems="_pagina.TotalItems" IrA="IrAAsync" />
+            </div>
+            <div class="col-xl-6"><Mapa Capas="_capas" Alto="480px" /></div>
+        </div>
+    }
+</RoleGate>
+
+@code {
+    [SupplyParameterFromQuery(Name = "establecimiento")] public Guid? EstablecimientoInicial { get; set; }
+
+    private readonly FiltroPotreros _filtro = new() { Tamano = 50 };
+    private string _situacion = "";
+    private PaginaResultado<PotreroResponse> _pagina = PaginaResultado<PotreroResponse>.Vacia();
+    private List<CapaMapa?> _capas = [];
+    private bool _inicializado;
+
+    protected override async Task CargarAsync()
+    {
+        if (!Puede(Roles.Lectura)) return;
+        if (!_inicializado)
+        {
+            _inicializado = true;
+            _filtro.IdEstablecimiento = EstablecimientoInicial;
+            await L.EstablecimientosAsync();
+        }
+        _filtro.ConCampanaEnCurso = _situacion switch { "con" => true, "sin" => false, _ => null };
+        _pagina = await Api.PotrerosAsync(_filtro);
+        _capas = _pagina.Items.Select(p => CapaMapa.DePoligono(p.PoligonoLimites, p.CampanaEnCurso is null ? "#8d6e63" : "#2e7d32",
+            $"{p.NombreCodigo} ({p.NombreEstablecimiento})", p.CampanaEnCurso?.NombreCampana ?? p.Situacion, $"potreros/{p.IdPotrero}")).ToList();
+    }
+
+    private async Task IrAAsync(int p)
+    {
+        _filtro.Pagina = p;
+        await RecargarAsync();
+    }
+
+    private Task ExportarAsync() => GuardarAsync(async () =>
+    {
+        var todos = await Api.TodosLosPotrerosAsync(new FiltroPotreros
+        {
+            IdEstablecimiento = _filtro.IdEstablecimiento, Texto = _filtro.Texto, ConCampanaEnCurso = _filtro.ConCampanaEnCurso, IncluirInactivos = _filtro.IncluirInactivos
+        });
+        await Exportar.CsvAsync("potreros", todos,
+            new Columna<PotreroResponse>("Establecimiento", p => p.NombreEstablecimiento),
+            new("Potrero", p => p.NombreCodigo),
+            new("Superficie (ha)", p => p.SuperficieHa),
+            new("Superficie calculada (ha)", p => p.SuperficieCalculadaHa),
+            new("Situación", p => p.Situacion),
+            new("Campaña en curso", p => p.CampanaEnCurso?.NombreCampana),
+            new("Cultivo", p => p.CampanaEnCurso?.Cultivo),
+            new("Campañas", p => p.CantidadCampanas),
+            new("Estado", p => p.Estado));
+    }, "Exportación generada.");
+}

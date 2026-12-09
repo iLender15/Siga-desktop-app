@@ -1,4 +1,4 @@
-﻿@inject SessionState Sesion
+@inject SessionState Sesion
 
 <div class="top-row ps-3 navbar navbar-dark">
     <div class="container-fluid">
@@ -15,38 +15,47 @@
     <nav class="nav flex-column pb-4">
         @Item("", "Inicio", true)
 
-        @if (Sesion.TieneRol(Rol.Contratista) && Sesion.Usuario!.Roles.Count == 1)
+        @if (Sesion.EsContratista)
         {
             @Item("tareas", "Mis tareas asignadas")
         }
         else
         {
             <div class="nav-seccion">Estructura</div>
-            @Item("establecimientos", "Establecimientos y potreros")
+            @Item("establecimientos", "Establecimientos")
+            @Item("potreros", "Potreros")
 
             <div class="nav-seccion">Producción</div>
             @Item("campanas", "Campañas")
             @Item("eventos", "Eventos de campo")
             @Item("tareas", "Tareas")
 
-            @if (Sesion.TieneRol(Rol.AdministradorGeneral, Rol.AdministradorEmpresa, Rol.IngenieroAgronomo))
+            @if (Sesion.TieneRol(Roles.Reportes))
             {
                 <div class="nav-seccion">Análisis</div>
                 @Item("reportes", "Reportes")
             }
 
-            @if (Sesion.TieneRol(Rol.AdministradorGeneral, Rol.AdministradorEmpresa))
+            <div class="nav-seccion">Administración</div>
+            @if (Sesion.EsSuperAdmin)
             {
-                <div class="nav-seccion">Administración</div>
-                @if (Sesion.EsSuperAdmin)
-                {
-                    @Item("empresas", "Empresas")
-                }
+                @Item("empresas", "Empresas")
+            }
+            else if (Sesion.TieneRol(Rol.AdminEmpresa))
+            {
+                @Item("empresas", "Mi empresa")
+            }
+            @if (Sesion.TieneRol(Rol.SuperAdmin, Rol.AdminEmpresa, Rol.Ingeniero))
+            {
                 @Item("usuarios", "Usuarios")
+            }
+            @Item("catalogos", "Catálogos")
+            @if (Sesion.TieneRol(Roles.Administradores))
+            {
                 @Item("auditoria", "Auditoría")
-                @Item("catalogos", "Catálogos")
             }
         }
+        @Item("perfil", "Mi perfil")
     </nav>
 </div>
 

@@ -1,0 +1,205 @@
+@using System.Security.Cryptography
+@inject SigaApi Api
+@inject Evidencias Evidencias
+@inject SessionState Sesion
+@inject IJSRuntime JS
+@* Evidencia fotográfica de un evento o tarea (RF-12, RF-13): galería, ampliación con metadatos y subida con hash SHA-256. *@
+
+<div class="d-flex flex-wrap gap-2">
+    @foreach (var f in Fotos)
+    {
+        <button type="button" class="foto-miniatura p-0 border rounded overflow-hidden" title="@($"{f.NombreAutor} · {Fecha(f.FechaHoraCaptura)}")" @onclick="() => _ampliada = f">
+            @if (_urls.TryGetValue(f.IdFotografia, out var url))
+            {
+                <img src="@url" alt="Fotografía de @f.NombreAutor" loading="lazy" />
+            }
+            else
+            {
+                <img src="img/foto-placeholder.svg" alt="Cargando fotografía" />
+            }
+        </button>
+    }
+    @if (Fotos.Count == 0)
+    {
+        <span class="text-muted small">Sin fotografías.</span>
+    }
+</div>
+
+@if (PuedeSubir && Sesion.TieneRol(Roles.Campo))
+{
+    <div class="border rounded p-2 mt-3 bg-light-subtle d-print-none">
+        <div class="fw-semibold small mb-2">Agregar fotografía</div>
+        <div class="row g-2 align-items-end">
+            <div class="col-md-4">
+                <label class="form-label small mb-0">Archivo (JPG, PNG, WEBP, HEIC · máx. 15 MB)</label>
+                <InputFile class="form-control form-control-sm" accept="image/jpeg,image/png,image/webp,image/heic,image/heif" OnChange="Elegir" multiple />
+            </div>
+            <div class="col-md-3">
+                <label class="form-label small mb-0">Fecha y hora de captura</label>
+                <InputFechaHora @bind-Value="_captura" Clase="form-control-sm" HastaAhora />
+            </div>
+            <div class="col-md-2">
+                <label class="form-label small mb-0">Latitud</label>
+                <input type="number" step="0.000001" class="form-control form-control-sm" @bind="_lat" />
+            </div>
+            <div class="col-md-2">
+                <label class="form-label small mb-0">Longitud</label>
+                <input type="number" step="0.000001" class="form-control form-control-sm" @bind="_lng" />
+            </div>
+            <div class="col-md-1">
+                <button type="button" class="btn btn-sm btn-outline-secondary w-100" title="Usar mi ubicación actual" @onclick="UbicacionActualAsync">📍</button>
+            </div>
+        </div>
+        @if (_seleccionados.Count > 0)
+        {
+            <div class="small mt-2">@_seleccionados.Count archivo(s): @string.Join(", ", _seleccionados.Select(s => s.Name))</div>
+        }
+        <div class="d-flex gap-2 align-items-center mt-2">
+            <button type="button" class="btn btn-sm btn-primary" disabled="@(_subiendo || _seleccionados.Count == 0)" @onclick="SubirAsync">
+                @(_subiendo ? "Subiendo…" : "Subir")
+            </button>
+            @if (_mensaje is not null)
+            {
+                <span class="small @(_mensajeError ? "text-danger" : "text-success")">@_mensaje</span>
+            }
+        </div>
+    </div>
+}
+
+<Modal Visible="_ampliada is not null" VisibleChanged="(bool _) => _ampliada = null" Titulo="Fotografía" Grande>
+    <ChildContent>
+        @if (_ampliada is { } f)
+        {
+            @if (_urls.TryGetValue(f.IdFotografia, out var url))
+            {
+                <img src="@url" class="img-fluid rounded mb-3 w-100" alt="Fotografía ampliada" />
+            }
+            <dl class="row small mb-0">
+                <dt class="col-sm-4">Autor</dt><dd class="col-sm-8">@f.NombreAutor</dd>
+                <dt class="col-sm-4">Captura</dt><dd class="col-sm-8">@Fecha(f.FechaHoraCaptura)</dd>
+                <dt class="col-sm-4">Ubicación</dt><dd class="col-sm-8">@(f.Ubicacion?.ToString() ?? "—")</dd>
+                <dt class="col-sm-4">SHA-256</dt><dd class="col-sm-8 font-monospace text-break">@f.HashSha256</dd>
+                <dt class="col-sm-4">Estado</dt><dd class="col-sm-8"><Badge Valor="@f.EstadoRegistro" /></dd>
+            </dl>
+            @if (_urls.TryGetValue(f.IdFotografia, out var u))
+            {
+                <a class="btn btn-sm btn-outline-secondary mt-2" href="@u" target="_blank" rel="noopener">Abrir original</a>
+            }
+        }
+    </ChildContent>
+</Modal>
+
+@code {
+    private const long TamanoMaximo = 15L * 1024 * 1024;
+
+    [Parameter, EditorRequired] public List<FotografiaResponse> Fotos { get; set; } = [];
+    [Parameter] public Guid? IdEvento { get; set; }
+    [Parameter] public Guid? IdTarea { get; set; }
+    [Parameter] public bool PuedeSubir { get; set; }
+    [Parameter] public CoordenadaDto? UbicacionSugerida { get; set; }
+    [Parameter] public EventCallback Subida { get; set; }
+
+    private readonly Dictionary<Guid, string> _urls = [];
+    private FotografiaResponse? _ampliada;
+    private List<IBrowserFile> _seleccionados = [];
+    private DateTimeOffset? _captura = Hora.AhoraMinutos;
+    private double? _lat, _lng;
+    private bool _subiendo;
+    private string? _mensaje;
+    private bool _mensajeError;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _lat ??= UbicacionSugerida?.Latitud;
+        _lng ??= UbicacionSugerida?.Longitud;
+        foreach (var f in Fotos.Where(f => !_urls.ContainsKey(f.IdFotografia)))
+        {
+            try
+            {
+                _urls[f.IdFotografia] = await Evidencias.UrlAsync(f.IdFotografia);
+                StateHasChanged();
+            }
+            catch (ApiException)
+            {
+                // Se mantiene el marcador de posición si el archivo aún no fue subido desde el móvil.
+            }
+        }
+    }
+
+    private void Elegir(InputFileChangeEventArgs e)
+    {
+        _mensaje = null;
+        _seleccionados = e.GetMultipleFiles(10).ToList();
+        var grandes = _seleccionados.Where(s => s.Size > TamanoMaximo).ToList();
+        if (grandes.Count > 0)
+        {
+            _mensaje = $"Exceden 15 MB: {string.Join(", ", grandes.Select(g => g.Name))}";
+            _mensajeError = true;
+            _seleccionados = _seleccionados.Except(grandes).ToList();
+        }
+        // La fecha de modificación del archivo suele coincidir con la de captura.
+        if (_seleccionados.Count == 1 && _seleccionados[0].LastModified < DateTimeOffset.UtcNow)
+            _captura = Hora.ALocal(_seleccionados[0].LastModified);
+    }
+
+    private async Task UbicacionActualAsync()
+    {
+        var p = await JS.InvokeAsync<double[]?>("siga.ubicacionActual");
+        if (p is { Length: 2 }) { _lat = Math.Round(p[0], 6); _lng = Math.Round(p[1], 6); }
+        else { _mensaje = "No se pudo obtener la ubicación del navegador."; _mensajeError = true; }
+    }
+
+    private async Task SubirAsync()
+    {
+        if (_lat is not { } lat || _lng is not { } lng || lat is < -90 or > 90 || lng is < -180 or > 180)
+        {
+            _mensaje = "Indique una latitud y longitud válidas para la fotografía.";
+            _mensajeError = true;
+            return;
+        }
+        if (_captura is not { } captura)
+        {
+            _mensaje = "Indique la fecha y hora de captura.";
+            _mensajeError = true;
+            return;
+        }
+
+        _subiendo = true;
+        _mensaje = null;
+        var subidas = 0;
+        try
+        {
+            foreach (var archivo in _seleccionados)
+            {
+                await using var stream = archivo.OpenReadStream(TamanoMaximo);
+                using var ms = new MemoryStream();
+                await stream.CopyToAsync(ms);
+                var bytes = ms.ToArray();
+                var hash = Convert.ToHexStringLower(SHA256.HashData(bytes));
+                var tipo = string.IsNullOrEmpty(archivo.ContentType) ? "image/jpeg" : archivo.ContentType;
+                await Api.SubirFotografiaAsync(Guid.CreateVersion7(), IdEvento, IdTarea, bytes, tipo, archivo.Name, hash, captura, lat, lng);
+                subidas++;
+            }
+            _mensaje = $"{subidas} fotografía(s) subida(s) con verificación de integridad.";
+            _mensajeError = false;
+            _seleccionados = [];
+            await Subida.InvokeAsync();
+        }
+        catch (ApiException ex)
+        {
+            _mensaje = (subidas > 0 ? $"{subidas} subida(s); " : "") + ex.Message;
+            _mensajeError = true;
+        }
+        catch (IOException ex)
+        {
+            _mensaje = $"No se pudo leer el archivo: {ex.Message}";
+            _mensajeError = true;
+        }
+        finally
+        {
+            _subiendo = false;
+        }
+    }
+
+    private static string Fecha(DateTimeOffset d) => Hora.ALocal(d).ToString("dd/MM/yyyy HH:mm");
+}

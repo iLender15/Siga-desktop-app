@@ -1,66 +1,121 @@
-@inject Lookup L
-@* Desglose de costos de una campaña (RF-23 / RN-09). Reutilizado en la ficha y en Reportes. *@
+@page "/campanas/{Id:guid}/costos"
+@inherits SigaPage
 
-@if (Reporte is null)
-{
-    <div class="text-muted">Sin datos de costos.</div>
-}
-else
-{
-    var rubros = new (string Nombre, decimal Valor)[]
+<PageTitle>Costos de campaña · SIGA</PageTitle>
+
+<RoleGate Permitidos="Roles.Reportes">
+    @if (_r is { } rb)
     {
-        ("Insumos", Reporte.TotalInsumos), ("Maquinaria", Reporte.TotalMaquinaria),
-        ("Mano de obra interna", Reporte.TotalManoObraInterna), ("Contratistas", Reporte.TotalContratistas)
-    };
-    <div class="row g-4">
-        <div class="col-lg-4">
-            <div class="card">
-                <div class="card-body">
-                    @foreach (var (nombre, valor) in rubros)
-                    {
-                        var pct = Reporte.Total == 0 ? 0 : (double)(valor / Reporte.Total) * 100;
-                        <div class="mb-3">
-                            <div class="d-flex justify-content-between small"><span>@nombre</span><span>US$ @valor.ToString("N2") (@pct.ToString("N0")%)</span></div>
-                            <div class="barra"><div style="width:@pct.ToString(System.Globalization.CultureInfo.InvariantCulture)%"></div></div>
-                        </div>
-                    }
-                    <hr />
-                    <div class="d-flex justify-content-between fw-semibold"><span>Total</span><span>US$ @Reporte.Total.ToString("N2")</span></div>
-                    @if (Reporte.SuperficieHa > 0)
-                    {
-                        <div class="d-flex justify-content-between small text-muted"><span>Por hectárea</span><span>US$ @((Reporte.Total / (decimal)Reporte.SuperficieHa).ToString("N2"))</span></div>
-                    }
-                </div>
+        <nav aria-label="breadcrumb" class="d-print-none"><ol class="breadcrumb">
+            <li class="breadcrumb-item"><a href="campanas">Campañas</a></li>
+            <li class="breadcrumb-item"><a href="campanas/@rb.Campana.IdCampana">@rb.Campana.NombreCampana</a></li>
+            <li class="breadcrumb-item active">Costos</li>
+        </ol></nav>
+    }
+
+    <Alertas Error="@Error" Exito="@Exito" />
+
+    @if (Cargando)
+    {
+        <Spinner />
+    }
+    else if (_r is { } r)
+    {
+        <div class="d-flex flex-wrap justify-content-between align-items-start mb-3">
+            <div>
+                <h1 class="h3 mb-1">Costos · @r.Campana.NombreCampana</h1>
+                <div class="text-muted">@r.Campana.NombreEstablecimiento › @r.Campana.NombrePotrero · @r.Campana.NombreCultivo · <Badge Valor="@r.Campana.EstadoCampana" /></div>
+            </div>
+            <div class="d-flex gap-2 d-print-none">
+                <button class="btn btn-outline-secondary" @onclick="ExportarAsync">Exportar CSV</button>
+                <button class="btn btn-outline-secondary" @onclick="ImprimirAsync">Imprimir / PDF</button>
             </div>
         </div>
-        <div class="col-lg-8">
-            <div class="card">
-                <table class="table table-sm mb-0">
-                    <thead><tr><th>Tarea</th><th>Fecha</th><th class="num">Insumos</th><th class="num">Maquinaria</th><th class="num">M. de obra</th><th class="num">Total</th></tr></thead>
+
+        <div class="row g-3 mb-4">
+            <div class="col-sm-6 col-lg-3"><Kpi Titulo="Costo total" Valor="@Dinero(r.CostoTotal)" Subtitulo="@($"{r.TareasRealizadas} tareas realizadas")" /></div>
+            <div class="col-sm-6 col-lg-3"><Kpi Titulo="Costo por hectárea" Valor="@Dinero(r.CostoPorHectarea)" Subtitulo="@($"Superficie {Num(r.SuperficieHa)} ha")" /></div>
+            <div class="col-sm-6 col-lg-3"><Kpi Titulo="Insumos" Valor="@Dinero(r.CostoInsumos)" Subtitulo="@Porcentaje(r.CostoInsumos, r.CostoTotal)" /></div>
+            <div class="col-sm-6 col-lg-3"><Kpi Titulo="Maquinaria" Valor="@Dinero(r.CostoMaquinaria)" Subtitulo="@Porcentaje(r.CostoMaquinaria, r.CostoTotal)" /></div>
+            <div class="col-sm-6 col-lg-3"><Kpi Titulo="Mano de obra interna" Valor="@Dinero(r.CostoManoObraInterna)" Subtitulo="@Porcentaje(r.CostoManoObraInterna, r.CostoTotal)" /></div>
+            <div class="col-sm-6 col-lg-3"><Kpi Titulo="Contratistas" Valor="@Dinero(r.CostoContratistas)" Subtitulo="@Porcentaje(r.CostoContratistas, r.CostoTotal)" /></div>
+        </div>
+
+        <div class="row g-3 mb-4">
+            @foreach (var (titulo, filas) in new[] { ("Por tipo de tarea", r.PorTipoTarea), ("Por insumo", r.PorInsumo), ("Por maquinaria", r.PorMaquinaria) })
+            {
+                <div class="col-lg-4">
+                    <div class="card h-100">
+                        <div class="card-header">@titulo</div>
+                        <div class="card-body">
+                            @foreach (var f in filas.OrderByDescending(f => f.Costo))
+                            {
+                                <div class="mb-2">
+                                    <div class="d-flex justify-content-between small"><span>@f.Concepto <span class="text-muted">(@f.CantidadTareas)</span></span><span>@Dinero(f.Costo)</span></div>
+                                    <div class="barra"><div style="width:@Ancho(f.Costo, filas)%"></div></div>
+                                </div>
+                            }
+                            @if (filas.Count == 0) { <span class="text-muted small">Sin datos.</span> }
+                        </div>
+                    </div>
+                </div>
+            }
+        </div>
+
+        <div class="card">
+            <div class="card-header">Detalle por tarea realizada</div>
+            <div class="table-responsive">
+                <table class="table table-sm table-hover mb-0">
+                    <thead><tr><th>Tarea</th><th>Realizada</th><th>Ejecutor</th><th class="text-end">Mano de obra</th><th class="text-end">Insumos</th><th class="text-end">Maquinaria</th><th class="text-end">Total</th></tr></thead>
                     <tbody>
-                        @foreach (var t in Reporte.Tareas)
+                        @foreach (var t in r.Tareas)
                         {
                             <tr>
-                                <td><a href="tareas/@t.IdTarea">@L.TipoTarea(t.IdTipoTarea)</a>@(t.EsContratista ? " (contr.)" : "")</td>
-                                <td>@t.FechaRealizacion?.ToLocalTime().ToString("dd/MM/yyyy")</td>
-                                <td class="num">@t.Insumos.ToString("N2")</td>
-                                <td class="num">@t.Maquinaria.ToString("N2")</td>
-                                <td class="num">@t.ManoObra.ToString("N2")</td>
-                                <td class="num fw-semibold">@t.Total.ToString("N2")</td>
+                                <td><a href="tareas/@t.IdTarea">@t.TipoTarea</a></td>
+                                <td>@Fecha(t.FechaHoraRealizacion)</td>
+                                <td>@t.Ejecutor @if (t.EsContratista) { <span class="badge text-bg-light border">Contratista</span> }</td>
+                                <td class="text-end">@Dinero(t.CostoManoObra)</td>
+                                <td class="text-end">@Dinero(t.CostoInsumos)</td>
+                                <td class="text-end">@Dinero(t.CostoMaquinaria)</td>
+                                <td class="text-end fw-semibold">@Dinero(t.CostoTotal)</td>
                             </tr>
                         }
-                        @if (Reporte.Tareas.Count == 0)
-                        {
-                            <tr><td colspan="6" class="text-muted">Aún no hay tareas realizadas.</td></tr>
-                        }
+                        @if (r.Tareas.Count == 0) { <tr><td colspan="7" class="text-muted">Sin tareas realizadas.</td></tr> }
                     </tbody>
+                    <tfoot>
+                        <tr class="fw-semibold"><td colspan="3">Total</td><td class="text-end">@Dinero(r.Tareas.Sum(t => t.CostoManoObra))</td><td class="text-end">@Dinero(r.Tareas.Sum(t => t.CostoInsumos))</td><td class="text-end">@Dinero(r.Tareas.Sum(t => t.CostoMaquinaria))</td><td class="text-end">@Dinero(r.CostoTotal)</td></tr>
+                    </tfoot>
                 </table>
             </div>
-            <div class="small text-muted mt-2">Sólo se computan tareas activas en estado Realizada (RN-09). Montos en US$ — moneda única pendiente de confirmar (Sección 8 A.1).</div>
         </div>
-    </div>
-}
+    }
+</RoleGate>
 
 @code {
-    [Parameter] public CostoCampanaReporte? Reporte { get; set; }
+    [Parameter] public Guid Id { get; set; }
+
+    private CostosCampanaResponse? _r;
+
+    protected override async Task CargarAsync()
+    {
+        if (Puede(Roles.Reportes)) _r = await Api.ReporteCostosCampanaAsync(Id);
+    }
+
+    private static string Porcentaje(decimal parte, decimal total) => total == 0 ? "—" : $"{parte / total:P1} del total";
+
+    private static string Ancho(decimal v, List<CostoConceptoFila> filas)
+    {
+        var max = filas.Count == 0 ? 0 : filas.Max(f => f.Costo);
+        return (max == 0 ? 0 : v / max * 100).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    private Task ExportarAsync() => Exportar.CsvAsync($"costos_{_r!.Campana.NombreCampana}", _r.Tareas,
+        new Columna<CostoTareaFila>("Tarea", t => t.TipoTarea),
+        new("Realizada", t => t.FechaHoraRealizacion),
+        new("Ejecutor", t => t.Ejecutor),
+        new("Contratista", t => t.EsContratista),
+        new("Mano de obra (US$)", t => t.CostoManoObra),
+        new("Insumos (US$)", t => t.CostoInsumos),
+        new("Maquinaria (US$)", t => t.CostoMaquinaria),
+        new("Total (US$)", t => t.CostoTotal));
 }

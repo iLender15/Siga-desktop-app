@@ -1,0 +1,56 @@
+@inherits ReporteBase
+
+<Alertas Error="@Error" Exito="@Exito" />
+@if (Cargando && _r is null)
+{
+    <Spinner />
+}
+else if (_r is { } r)
+{
+    <div class="row g-3 mb-3">
+        <div class="col-sm-6 col-lg-3"><Kpi Titulo="Costo en insumos" Valor="@Dinero(r.Insumos.Sum(i => i.CostoTotal))" /></div>
+        <div class="col-sm-6 col-lg-3"><Kpi Titulo="Costo en maquinaria" Valor="@Dinero(r.Maquinarias.Sum(m => m.CostoTotal))" /></div>
+    </div>
+    <div class="d-flex justify-content-between align-items-center mb-1">
+        <span class="fw-semibold">Insumos y productos aplicados</span>
+        <button class="btn btn-sm btn-outline-secondary d-print-none" @onclick="CsvInsumosAsync">Exportar CSV</button>
+    </div>
+    <table class="table table-sm table-hover mb-4">
+        <thead><tr><th>Insumo</th><th>Tipo</th><th class="text-end">Cantidad total</th><th class="text-end">Tareas</th><th class="text-end">Costo total</th></tr></thead>
+        <tbody>
+            @foreach (var i in r.Insumos.OrderByDescending(i => i.CostoTotal))
+            {
+                <tr><td>@i.Insumo</td><td>@i.Tipo</td><td class="text-end">@Num(i.CantidadTotal) @i.UnidadMedida</td><td class="text-end">@i.CantidadTareas</td><td class="text-end">@Dinero(i.CostoTotal)</td></tr>
+            }
+            @if (r.Insumos.Count == 0) { <tr><td colspan="5" class="text-muted">Sin insumos registrados.</td></tr> }
+        </tbody>
+    </table>
+    <div class="d-flex justify-content-between align-items-center mb-1">
+        <span class="fw-semibold">Maquinaria utilizada</span>
+        <button class="btn btn-sm btn-outline-secondary d-print-none" @onclick="CsvMaquinariaAsync">Exportar CSV</button>
+    </div>
+    <table class="table table-sm table-hover">
+        <thead><tr><th>Maquinaria</th><th>Tipo</th><th class="text-end">Horas / ha</th><th class="text-end">Tareas</th><th class="text-end">Costo total</th></tr></thead>
+        <tbody>
+            @foreach (var m in r.Maquinarias.OrderByDescending(m => m.CostoTotal))
+            {
+                <tr><td>@m.Maquinaria</td><td>@m.Tipo</td><td class="text-end">@Num(m.HorasHectareasTotales) @UnidadesCobro.Texto(m.UnidadCobro)</td><td class="text-end">@m.CantidadTareas</td><td class="text-end">@Dinero(m.CostoTotal)</td></tr>
+            }
+            @if (r.Maquinarias.Count == 0) { <tr><td colspan="5" class="text-muted">Sin maquinaria registrada.</td></tr> }
+        </tbody>
+    </table>
+}
+
+@code {
+    private ReporteRecursosResponse? _r;
+
+    protected override async Task ConsultarAsync() => _r = await Api.ReporteRecursosAsync(Filtro.Clonar());
+
+    private Task CsvInsumosAsync() => ExportarAsync(() => Exportar.CsvAsync("uso_insumos", _r!.Insumos,
+        new Columna<UsoInsumoFila>("Insumo", i => i.Insumo), new("Tipo", i => i.Tipo), new("Cantidad total", i => i.CantidadTotal),
+        new("Unidad", i => i.UnidadMedida), new("Tareas", i => i.CantidadTareas), new("Costo total (US$)", i => i.CostoTotal)));
+
+    private Task CsvMaquinariaAsync() => ExportarAsync(() => Exportar.CsvAsync("uso_maquinaria", _r!.Maquinarias,
+        new Columna<UsoMaquinariaFila>("Maquinaria", m => m.Maquinaria), new("Tipo", m => m.Tipo), new("Horas/ha totales", m => m.HorasHectareasTotales),
+        new("Unidad de cobro", m => m.UnidadCobro), new("Tareas", m => m.CantidadTareas), new("Costo total (US$)", m => m.CostoTotal)));
+}

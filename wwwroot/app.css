@@ -106,37 +106,38 @@ h1 { font-size: 1.6rem; font-weight: 600; }
 
 .login-fondo { background: linear-gradient(135deg, #1f4d2b, #4f7d3a 60%, #c9b458); }
 
-.pendiente { background: repeating-linear-gradient(45deg, #fafafa, #fafafa 10px, #f3f3f3 10px, #f3f3f3 20px); }
-
-.mapa-pendiente {
-    height: 260px;
-    display: flex; align-items: center; justify-content: center;
-    background: var(--siga-verde-claro);
-    border: 1px dashed #9bb98f;
-    border-radius: .5rem;
-    color: #557a4a;
-}
-
 .cronologia { list-style: none; padding-left: 0; border-left: 2px solid #cfd8cc; margin-left: .5rem; }
-.cronologia li { position: relative; padding: 0 0 1rem 1.25rem; }
+.cronologia li { position: relative; padding: 0 0 .9rem 1.25rem; }
+.cronologia li.cronologia-dia {
+    padding-bottom: .4rem; font-weight: 600; font-size: .85rem; color: #5b6670; text-transform: capitalize;
+}
+.cronologia li.cronologia-dia::before { background: #fff; border: 2px solid #9aa59a; }
 .cronologia li::before {
     content: ""; position: absolute; left: -7px; top: .35rem;
     width: 12px; height: 12px; border-radius: 50%; background: #9aa59a;
 }
-.cronologia li.t-Evento::before { background: #c0392b; }
-.cronologia li.t-Tarea::before { background: var(--siga-verde); }
-.cronologia li.t-Evaluacion::before { background: #2c7be5; }
-.cronologia li.t-Fotografia::before { background: #f0ad4e; }
-.cronologia li.t-Campana::before { background: #333; }
+.cronologia li.cronologia-evento::before { background: #c0392b; }
+.cronologia li.cronologia-tarea::before { background: var(--siga-verde); }
+.cronologia li.cronologia-fotografia::before { background: #f0ad4e; }
 
-.foto-evidencia { width: 220px; }
-.foto-evidencia img { width: 100%; height: 150px; object-fit: cover; }
+.foto-miniatura { width: 120px; height: 90px; background: #f3f3f3; }
+.foto-miniatura img { width: 100%; height: 100%; object-fit: cover; }
+
+.mapa { z-index: 0; background: var(--siga-verde-claro); }
+.siga-vertice { background: #fff; border: 3px solid #e65100; border-radius: 50%; cursor: move; }
+.leyenda { display: inline-block; width: .8rem; height: .8rem; border-radius: 2px; vertical-align: middle; border: 1px solid rgba(0,0,0,.2); }
+.cambios li { line-height: 1.3; word-break: break-word; }
 
 .barra { height: .6rem; background: #e9ecef; border-radius: .3rem; overflow: hidden; }
 .barra > div { height: 100%; background: var(--siga-verde); }
+.barra.barra-clima > div { background: #2c7be5; }
 
 @media print {
-    .sidebar, .top-row, .no-print { display: none !important; }
+    .sidebar, .top-row, .no-print, #blazor-error-ui, .leaflet-control-container { display: none !important; }
+    .page, main { display: block !important; }
+    .content { padding: 0 !important; }
+    a { color: inherit; text-decoration: none; }
+    .card { break-inside: avoid; }
 }
 
 .badge { flex-shrink: 0; align-self: flex-start; }

@@ -3,54 +3,317 @@
 
 <PageTitle>Catálogos · SIGA</PageTitle>
 
-<RoleGate Roles="[Rol.AdministradorGeneral, Rol.AdministradorEmpresa]">
-    <div class="encabezado">
-        <div>
-            <h1 class="mb-0">Catálogos</h1>
-            <div class="text-muted small">Cultivos, tipos de evento y tarea, insumos y maquinaria (sólo lectura)</div>
-        </div>
+<h1 class="h3">Catálogos</h1>
+<p class="text-muted small">
+    Cultivos, tipos de evento y tipos de tarea son globales y los administra el Administrador General.
+    Insumos y maquinaria pueden ser globales o propios de cada empresa, con su precio de referencia para el cálculo de costos.
+</p>
+
+<ul class="nav nav-tabs mb-3">
+    @foreach (var (ruta, titulo) in Pestanas)
+    {
+        <li class="nav-item">
+            <button class="nav-link @(_ruta == ruta ? "active" : "")" @onclick="() => CambiarAsync(ruta)">@titulo</button>
+        </li>
+    }
+</ul>
+
+<div class="d-flex flex-wrap gap-2 align-items-center mb-3">
+    <input class="form-control" style="max-width:320px" placeholder="Buscar" @bind="_texto" @bind:event="oninput" />
+    <div class="form-check ms-2">
+        <input class="form-check-input" type="checkbox" id="inactivos" @bind="_inactivos" @bind:after="RecargarAsync" />
+        <label class="form-check-label" for="inactivos">Incluir inactivos</label>
     </div>
-
-    <Pendiente Titulo="Alta y edición de catálogos">
-        Los catálogos base los administra el Administrador General. La edición de catálogos propios por empresa
-        y el tarifario de precios quedan pendientes (Sección 8 A.2).
-    </Pendiente>
-
-    @if (Cargando)
+    @if (PuedeCrear)
     {
-        <Spinner />
+        <button class="btn btn-primary ms-auto" @onclick="() => Abrir(null)">Nuevo</button>
     }
-    else
-    {
-        <div class="row g-4 mt-1">
-            @foreach (var (tipo, titulo) in _tipos)
-            {
-                <div class="col-lg-6">
-                    <div class="card h-100">
-                        <div class="card-header"><strong>@titulo</strong> <span class="text-muted small">(@L.Catalogo(tipo).Count)</span></div>
-                        <table class="table table-sm mb-0">
-                            <tbody>
-                                @foreach (var i in L.Catalogo(tipo))
+</div>
+
+<Alertas Error="@Error" Exito="@Exito" />
+
+@if (Cargando)
+{
+    <Spinner />
+}
+else
+{
+    <div class="table-responsive">
+        <table class="table table-hover align-middle">
+            <thead>
+                <tr>
+                    <th>Nombre</th>
+                    @switch (_ruta)
+                    {
+                        case RutasCatalogo.TiposEvento:
+                            <th>Categoría</th>
+                            break;
+                        case RutasCatalogo.Insumos:
+                            <th>Tipo</th><th>Principio activo</th><th>Unidad</th><th class="text-end">Precio ref.</th><th>Alcance</th>
+                            break;
+                        case RutasCatalogo.Maquinarias:
+                            <th>Tipo</th><th>Marca / modelo</th><th>Cobro por</th><th class="text-end">Costo ref.</th><th>Alcance</th>
+                            break;
+                    }
+                    <th>Descripción</th><th>Estado</th><th></th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var f in Filas)
+                {
+                    <tr class="@(f.Estado != EstadosRegistro.Activo ? "text-muted" : "")">
+                        <td class="fw-semibold">@f.Nombre</td>
+                        @switch (f.Original)
+                        {
+                            case TipoEventoResponse te:
+                                <td><Badge Valor="@te.Categoria" /></td>
+                                break;
+                            case InsumoResponse i:
+                                <td>@i.Tipo</td><td>@i.PrincipioActivo</td><td>@i.UnidadMedida</td><td class="text-end">@Dinero(i.PrecioReferencia)</td>
+                                <td>@(i.EsGlobal ? "Global" : "Empresa")</td>
+                                break;
+                            case MaquinariaResponse m:
+                                <td>@m.Tipo</td><td>@m.MarcaModelo</td><td>@UnidadesCobro.Texto(m.UnidadCobro)</td><td class="text-end">@Dinero(m.CostoReferencia)</td>
+                                <td>@(m.EsGlobal ? "Global" : "Empresa")</td>
+                                break;
+                        }
+                        <td class="small">@f.Descripcion</td>
+                        <td><Badge Valor="@f.Estado" /></td>
+                        <td class="text-end text-nowrap">
+                            @if (PuedeEditar(f))
+                            {
+                                <button class="btn btn-sm btn-outline-secondary" @onclick="() => Abrir(f)">Editar</button>
+                                @if (f.Estado == EstadosRegistro.Activo)
                                 {
-                                    <tr>
-                                        <td>@i.Nombre</td>
-                                        <td class="text-muted small">@i.Categoria</td>
-                                        <td class="num small">@(i.CostoReferencia is { } c ? $"US$ {c:N2}/{i.UnidadMedida}" : i.UnidadMedida)</td>
-                                    </tr>
+                                    <button class="btn btn-sm btn-outline-danger ms-1" disabled="@Guardando" @onclick="() => DesactivarAsync(f)">Desactivar</button>
                                 }
-                            </tbody>
-                        </table>
-                    </div>
+                            }
+                        </td>
+                    </tr>
+                }
+                @if (!Filas.Any())
+                {
+                    <tr><td colspan="9" class="text-muted">Sin elementos.</td></tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
+
+<Modal Visible="_editando is not null" VisibleChanged="(bool _) => _editando = null" Titulo="@(_id is null ? "Nuevo elemento" : "Editar elemento")">
+    <ChildContent>
+        @if (_editando is not null)
+        {
+            <EditForm Model="_editando" OnValidSubmit="GuardarAsync" id="formCatalogo">
+                <DataAnnotationsValidator />
+                <div class="mb-3">
+                    <label class="form-label">Nombre *</label>
+                    <InputText class="form-control" @bind-Value="_editando.Nombre" />
+                    <ValidationMessage For="() => _editando.Nombre" />
                 </div>
-            }
-        </div>
-    }
-</RoleGate>
+                @if (_ruta == RutasCatalogo.TiposEvento)
+                {
+                    <div class="mb-3">
+                        <label class="form-label">Categoría *</label>
+                        <InputSelect class="form-select" @bind-Value="_editando.Categoria">
+                            @foreach (var c in CategoriasEvento.Todas)
+                            {
+                                <option value="@c">@CategoriasEvento.Texto(c)</option>
+                            }
+                        </InputSelect>
+                    </div>
+                }
+                @if (_ruta == RutasCatalogo.Insumos)
+                {
+                    <div class="row g-2 mb-3">
+                        <div class="col-md-6">
+                            <label class="form-label">Tipo *</label>
+                            <InputSelect class="form-select" @bind-Value="_editando.Tipo">
+                                @foreach (var t in TiposInsumo.Validos) { <option value="@t">@t</option> }
+                            </InputSelect>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Principio activo</label>
+                            <InputText class="form-control" @bind-Value="_editando.PrincipioActivo" />
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Unidad de medida *</label>
+                            <InputText class="form-control" @bind-Value="_editando.UnidadMedida" placeholder="L, kg, bolsa…" />
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Precio de referencia (US$ por unidad)</label>
+                            <InputNumber class="form-control" @bind-Value="_editando.PrecioReferencia" step="0.01" />
+                            <ValidationMessage For="() => _editando.PrecioReferencia" />
+                        </div>
+                    </div>
+                }
+                @if (_ruta == RutasCatalogo.Maquinarias)
+                {
+                    <div class="row g-2 mb-3">
+                        <div class="col-md-6">
+                            <label class="form-label">Tipo *</label>
+                            <InputSelect class="form-select" @bind-Value="_editando.Tipo">
+                                @foreach (var t in TiposMaquinaria.Validos) { <option value="@t">@t</option> }
+                            </InputSelect>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Marca / modelo</label>
+                            <InputText class="form-control" @bind-Value="_editando.MarcaModelo" />
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Se cobra por *</label>
+                            <InputSelect class="form-select" @bind-Value="_editando.UnidadCobro">
+                                <option value="@UnidadesCobro.Hora">Hora de trabajo</option>
+                                <option value="@UnidadesCobro.Hectarea">Hectárea trabajada</option>
+                            </InputSelect>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Costo de referencia (US$ por unidad)</label>
+                            <InputNumber class="form-control" @bind-Value="_editando.CostoReferencia" step="0.01" />
+                            <ValidationMessage For="() => _editando.CostoReferencia" />
+                        </div>
+                    </div>
+                }
+                <div class="mb-3">
+                    <label class="form-label">Descripción</label>
+                    <InputTextArea class="form-control" rows="2" @bind-Value="_editando.Descripcion" />
+                </div>
+                @if (_id is not null)
+                {
+                    <div class="mb-3">
+                        <label class="form-label">Estado</label>
+                        <InputSelect class="form-select" @bind-Value="_editando.Estado">
+                            <option value="@EstadosRegistro.Activo">Activo</option>
+                            <option value="@EstadosRegistro.Inactivo">Inactivo</option>
+                        </InputSelect>
+                    </div>
+                }
+                @if (Sesion.EsSuperAdmin && _ruta is RutasCatalogo.Insumos or RutasCatalogo.Maquinarias && _id is null)
+                {
+                    <div class="form-text mb-2">Los elementos creados por el Administrador General son globales (disponibles para todas las empresas).</div>
+                }
+                <Alertas Error="@_errorModal" />
+            </EditForm>
+        }
+    </ChildContent>
+    <Pie>
+        <button class="btn btn-secondary" @onclick="() => _editando = null">Cancelar</button>
+        <button class="btn btn-primary" type="submit" form="formCatalogo" disabled="@Guardando">Guardar</button>
+    </Pie>
+</Modal>
 
 @code {
-    private readonly (string, string)[] _tipos =
+    private static readonly (string, string)[] Pestanas =
     [
-        (Catalogos.Cultivos, "Cultivos"), (Catalogos.TiposEvento, "Tipos de evento"), (Catalogos.TiposTarea, "Tipos de tarea"),
-        (Catalogos.Insumos, "Insumos"), (Catalogos.Maquinaria, "Maquinaria")
+        (RutasCatalogo.Cultivos, "Cultivos"), (RutasCatalogo.TiposEvento, "Tipos de evento"), (RutasCatalogo.TiposTarea, "Tipos de tarea"),
+        (RutasCatalogo.Insumos, "Insumos"), (RutasCatalogo.Maquinarias, "Maquinaria")
     ];
+
+    private sealed record Fila(Guid Id, string Nombre, string? Descripcion, string Estado, bool EsGlobal, object Original);
+
+    private string _ruta = RutasCatalogo.Cultivos;
+    private string _texto = "";
+    private bool _inactivos;
+    private List<Fila> _filas = [];
+    private GuardarCatalogoModelo? _editando;
+    private Guid? _id;
+    private string? _errorModal;
+
+    private IEnumerable<Fila> Filas => string.IsNullOrWhiteSpace(_texto)
+        ? _filas
+        : _filas.Where(f => f.Nombre.Contains(_texto, StringComparison.CurrentCultureIgnoreCase)
+                            || (f.Descripcion?.Contains(_texto, StringComparison.CurrentCultureIgnoreCase) ?? false));
+
+    private bool EsPorEmpresa => _ruta is RutasCatalogo.Insumos or RutasCatalogo.Maquinarias;
+    private bool PuedeCrear => Sesion.EsSuperAdmin || (EsPorEmpresa && Puede(Rol.AdminEmpresa));
+    private bool PuedeEditar(Fila f) => Sesion.EsSuperAdmin ? f.EsGlobal : EsPorEmpresa && Puede(Rol.AdminEmpresa) && !f.EsGlobal;
+
+    protected override async Task CargarAsync()
+    {
+        _filas = _ruta switch
+        {
+            RutasCatalogo.TiposEvento => (await Api.CatalogoCompletoAsync<TipoEventoResponse>(_ruta, _inactivos))
+                .Select(x => new Fila(x.Id, x.Nombre, x.Descripcion, x.Estado, true, x)).ToList(),
+            RutasCatalogo.Insumos => (await Api.CatalogoCompletoAsync<InsumoResponse>(_ruta, _inactivos))
+                .Select(x => new Fila(x.Id, x.Nombre, x.Descripcion, x.Estado, x.EsGlobal, x)).ToList(),
+            RutasCatalogo.Maquinarias => (await Api.CatalogoCompletoAsync<MaquinariaResponse>(_ruta, _inactivos))
+                .Select(x => new Fila(x.Id, x.Nombre, x.Descripcion, x.Estado, x.EsGlobal, x)).ToList(),
+            _ => (await Api.CatalogoCompletoAsync<CatalogoResponse>(_ruta, _inactivos))
+                .Select(x => new Fila(x.Id, x.Nombre, x.Descripcion, x.Estado, true, x)).ToList()
+        };
+        _filas = _filas.OrderBy(f => f.Nombre, StringComparer.CurrentCultureIgnoreCase).ToList();
+    }
+
+    private async Task CambiarAsync(string ruta)
+    {
+        _ruta = ruta;
+        _texto = "";
+        Cargando = true;
+        await RecargarAsync();
+        Cargando = false;
+    }
+
+    private void Abrir(Fila? f)
+    {
+        _errorModal = null;
+        _id = f?.Id;
+        _editando = f?.Original switch
+        {
+            TipoEventoResponse te => new() { Nombre = te.Nombre, Descripcion = te.Descripcion, Estado = te.Estado, Categoria = te.Categoria },
+            InsumoResponse i => new()
+            {
+                Nombre = i.Nombre, Descripcion = i.Descripcion, Estado = i.Estado, Tipo = i.Tipo, PrincipioActivo = i.PrincipioActivo,
+                UnidadMedida = i.UnidadMedida, PrecioReferencia = i.PrecioReferencia
+            },
+            MaquinariaResponse m => new()
+            {
+                Nombre = m.Nombre, Descripcion = m.Descripcion, Estado = m.Estado, Tipo = m.Tipo, MarcaModelo = m.MarcaModelo,
+                UnidadCobro = m.UnidadCobro, CostoReferencia = m.CostoReferencia
+            },
+            CatalogoResponse c => new() { Nombre = c.Nombre, Descripcion = c.Descripcion, Estado = c.Estado },
+            _ => new()
+            {
+                Categoria = CategoriasEvento.Biologico,
+                Tipo = _ruta == RutasCatalogo.Insumos ? TiposInsumo.Validos[0] : TiposMaquinaria.Validos[0],
+                UnidadCobro = UnidadesCobro.Hora
+            }
+        };
+    }
+
+    /// <summary>Cuerpo con los campos que corresponden a cada catálogo.</summary>
+    private object Cuerpo(GuardarCatalogoModelo m) => _ruta switch
+    {
+        RutasCatalogo.TiposEvento => new { m.Nombre, m.Descripcion, m.Estado, m.Categoria },
+        RutasCatalogo.Insumos => new { m.Nombre, m.Descripcion, m.Estado, m.Tipo, m.PrincipioActivo, m.UnidadMedida, m.PrecioReferencia },
+        RutasCatalogo.Maquinarias => new { m.Nombre, m.Descripcion, m.Estado, m.Tipo, m.MarcaModelo, m.UnidadCobro, m.CostoReferencia },
+        _ => new { m.Nombre, m.Descripcion, m.Estado }
+    };
+
+    private async Task GuardarAsync()
+    {
+        var m = _editando!;
+        m.Nombre = m.Nombre.Trim();
+        if (_ruta == RutasCatalogo.Insumos && string.IsNullOrWhiteSpace(m.UnidadMedida))
+        {
+            _errorModal = "Indique la unidad de medida.";
+            return;
+        }
+        var ok = await GuardarAsync(() => Api.GuardarCatalogoAsync<object>(_ruta, _id, Cuerpo(m)), $"«{m.Nombre}» guardado.");
+        if (ok)
+        {
+            _editando = null;
+            L.InvalidarCatalogos();
+            await RecargarAsync();
+        }
+        else { _errorModal = Error; Error = null; }
+    }
+
+    private async Task DesactivarAsync(Fila f)
+    {
+        if (await GuardarAsync(() => Api.DesactivarCatalogoAsync(_ruta, f.Id), $"«{f.Nombre}» desactivado."))
+        {
+            L.InvalidarCatalogos();
+            await RecargarAsync();
+        }
+    }
 }

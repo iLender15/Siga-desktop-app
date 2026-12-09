@@ -1,7 +1,16 @@
 @page "/potreros/{Id:guid}"
 @inherits SigaPage
 
-<PageTitle>Potrero @_potrero?.NombreCodigo · SIGA</PageTitle>
+<PageTitle>@(_p?.NombreCodigo ?? "Potrero") · SIGA</PageTitle>
+
+@if (_p is { } pb)
+{
+    <nav aria-label="breadcrumb"><ol class="breadcrumb">
+        <li class="breadcrumb-item"><a href="establecimientos">Establecimientos</a></li>
+        <li class="breadcrumb-item"><a href="establecimientos/@pb.IdEstablecimiento">@pb.NombreEstablecimiento</a></li>
+        <li class="breadcrumb-item active">@pb.NombreCodigo</li>
+    </ol></nav>
+}
 
 <Alertas Error="@Error" Exito="@Exito" />
 
@@ -9,107 +18,115 @@
 {
     <Spinner />
 }
-else if (_potrero is not null)
+else if (_p is { } p)
 {
-    <div class="migas">
-        <a href="establecimientos">Establecimientos</a> /
-        <a href="establecimientos/@_potrero.IdEstablecimiento">@L.Establecimiento(_potrero.IdEstablecimiento)</a> /
-    </div>
-    <div class="encabezado">
+    <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
         <div>
-            <h1 class="mb-0">Potrero @_potrero.NombreCodigo <Badge Valor="_potrero.Estado" /></h1>
-            <div class="text-muted">
-                @_potrero.SuperficieHa.ToString("N1") ha ·
-                @if (_actual is not null)
-                {
-                    <span>@L.Cultivo(_actual.IdCultivo) en curso desde @Fecha(_actual.FechaInicio)</span>
-                }
-                else
-                {
-                    <span class="fst-italic">Sin cultivo activo / En descanso</span>
-                }
-            </div>
+            <h1 class="h3 mb-1">Potrero @p.NombreCodigo <Badge Valor="@p.Estado" /></h1>
+            <div class="text-muted">@p.Situacion</div>
         </div>
-        @if (PuedeGestionarAgronomia && _potrero.Estado == EstadoRegistro.Activo)
-        {
-            <button class="btn btn-primary" @onclick="NuevaCampana">+ Nueva campaña</button>
-        }
-    </div>
-
-    <div class="row g-4">
-        <div class="col-lg-7">
-            <h5>Historial de campañas <span class="text-muted small">(RF-10)</span></h5>
-            @if (_campanas.Count == 0)
+        <div class="d-flex gap-2">
+            @if (Puede(Roles.Gestion) && p.Estado == EstadosRegistro.Activo && p.CampanaEnCurso is null)
             {
-                <div class="text-muted">Este potrero nunca tuvo campañas registradas.</div>
+                <a class="btn btn-primary" href="campanas/nueva?potrero=@p.IdPotrero">Nueva campaña</a>
             }
-            <ul class="cronologia">
-                @foreach (var c in _campanas.OrderByDescending(c => c.FechaInicio))
+            @if (Puede(Rol.AdminEmpresa))
+            {
+                <a class="btn btn-outline-secondary" href="potreros/@p.IdPotrero/editar">Editar límites y datos</a>
+                @if (p.Estado == EstadosRegistro.Activo)
                 {
-                    var ev = _eventos.Count(e => e.IdCampana == c.IdCampana);
-                    var ta = _tareas.Where(t => t.IdCampana == c.IdCampana).ToList();
-                    <li class="t-@(c.EstadoCampana == EstadoCampana.EnCurso ? "Tarea" : "Campana")">
-                        <div class="d-flex justify-content-between">
-                            <a href="campanas/@c.IdCampana" class="fw-semibold">@c.NombreCampana</a>
-                            <Badge Valor="c.EstadoCampana" />
-                        </div>
-                        <div class="small text-muted">@L.Cultivo(c.IdCultivo) · @Fecha(c.FechaInicio) → @(c.FechaFin is null ? "actualidad" : Fecha(c.FechaFin))</div>
-                        <div class="small">
-                            @ev eventos · @ta.Count tareas ·
-                            costo @Dinero(ta.Where(t => t.EstadoTarea == EstadoTarea.Realizada).Sum(t => t.CostoTotalCalculado))
-                        </div>
-                    </li>
+                    <button class="btn btn-outline-danger" disabled="@Guardando" @onclick="() => _confirmarBaja = true">Dar de baja</button>
                 }
-            </ul>
-        </div>
-        <div class="col-lg-5">
-            <div class="card mb-3">
-                <div class="card-header"><strong>Eventos recurrentes en este potrero</strong></div>
-                <ul class="list-group list-group-flush">
-                    @foreach (var g in _eventos.GroupBy(e => e.IdTipoEvento).OrderByDescending(g => g.Count()))
-                    {
-                        <li class="list-group-item d-flex justify-content-between">
-                            <span>@L.TipoEvento(g.Key)</span><span class="badge text-bg-light border">@g.Count()</span>
-                        </li>
-                    }
-                    @if (_eventos.Count == 0)
-                    {
-                        <li class="list-group-item text-muted">Sin eventos registrados.</li>
-                    }
-                </ul>
-            </div>
-            <div class="mapa-pendiente">Polígono y mapa de calor de eventos — pendiente</div>
+            }
         </div>
     </div>
 
-    <CampanaForm @bind-Visible="_mostrarForm" Modelo="_form" PotreroFijo="true" Guardado='c => Nav.NavigateTo($"campanas/{c.IdCampana}")' />
+    <div class="row g-3 mb-3">
+        <div class="col-sm-6 col-lg-3"><Kpi Titulo="Superficie" Valor="@Ha(p.SuperficieHa)" Subtitulo="@(p.SuperficieCalculadaHa is { } sc ? $"Calculada del polígono: {Num(sc)} ha" : "Sin polígono georreferenciado")" /></div>
+        <div class="col-sm-6 col-lg-3"><Kpi Titulo="Cultivo actual" Valor="@(p.CampanaEnCurso?.Cultivo ?? "—")" Subtitulo="@p.CampanaEnCurso?.NombreCampana" /></div>
+        <div class="col-sm-6 col-lg-3"><Kpi Titulo="Campañas" Valor="@p.CantidadCampanas.ToString()" Subtitulo="historial productivo" /></div>
+        <div class="col-sm-6 col-lg-3"><Kpi Titulo="Eventos registrados" Valor="@_eventos.TotalItems.ToString()" /></div>
+    </div>
+
+    <div class="row g-3">
+        <div class="col-xl-6">
+            <Mapa Capas="_capas" Alto="420px" />
+        </div>
+        <div class="col-xl-6">
+            <div class="card mb-3">
+                <div class="card-header">Historial de campañas (RF-10)</div>
+                <div class="table-responsive">
+                    <table class="table table-sm table-hover mb-0">
+                        <thead><tr><th>Campaña</th><th>Cultivo</th><th>Período</th><th>Estado</th><th class="text-end">Eventos</th><th class="text-end">Costo</th></tr></thead>
+                        <tbody>
+                            @foreach (var h in _historial)
+                            {
+                                <tr>
+                                    <td><a href="campanas/@h.IdCampana">@h.NombreCampana</a></td>
+                                    <td>@h.NombreCultivo</td>
+                                    <td class="small">@Fecha(h.FechaInicioPreparacion) – @Fecha(h.FechaFinCierre)</td>
+                                    <td><Badge Valor="@h.EstadoCampana" /></td>
+                                    <td class="text-end">@h.CantidadEventos</td>
+                                    <td class="text-end">@Dinero(h.CostoAcumulado)</td>
+                                </tr>
+                            }
+                            @if (_historial.Count == 0) { <tr><td colspan="6" class="text-muted">Sin campañas.</td></tr> }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            <div class="card">
+                <div class="card-header d-flex justify-content-between"><span>Eventos recientes</span><a class="small" href="eventos?potrero=@p.IdPotrero">Ver todos</a></div>
+                <div class="list-group list-group-flush">
+                    @foreach (var ev in _eventos.Items.Take(10))
+                    {
+                        <a class="list-group-item list-group-item-action" href="eventos/@ev.IdEvento">
+                            <div class="d-flex justify-content-between"><span>@ev.TipoEvento @ev.SubtipoAgente</span><span><Badge Valor="@ev.Severidad" /> <Badge Valor="@ev.EstadoResolucion" /></span></div>
+                            <div class="small text-muted">@Fecha(ev.FechaHoraOcurrencia) · @ev.NombreCampana</div>
+                        </a>
+                    }
+                    @if (_eventos.Items.Count == 0) { <div class="list-group-item text-muted">Sin eventos.</div> }
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <HistorialAuditoria Entidad="potrero" IdRegistro="p.IdPotrero" />
+
+    <Modal Visible="_confirmarBaja" VisibleChanged="(bool v) => _confirmarBaja = v" Titulo="Dar de baja potrero">
+        <ChildContent><p>¿Dar de baja el potrero <strong>@p.NombreCodigo</strong>? Su historial se conserva (baja lógica).</p></ChildContent>
+        <Pie>
+            <button class="btn btn-secondary" @onclick="() => _confirmarBaja = false">Cancelar</button>
+            <button class="btn btn-danger" disabled="@Guardando" @onclick="BajaAsync">Dar de baja</button>
+        </Pie>
+    </Modal>
 }
 
 @code {
     [Parameter] public Guid Id { get; set; }
 
-    private Potrero? _potrero;
-    private Campana? _actual;
-    private List<Campana> _campanas = [];
-    private List<Evento> _eventos = [];
-    private List<Tarea> _tareas = [];
-    private bool _mostrarForm;
-    private Campana _form = new();
+    private PotreroResponse? _p;
+    private List<CampanaResponse> _historial = [];
+    private PaginaResultado<EventoResponse> _eventos = PaginaResultado<EventoResponse>.Vacia();
+    private List<CapaMapa?> _capas = [];
+    private bool _confirmarBaja;
 
     protected override async Task CargarAsync()
     {
-        _potrero = await Api.ObtenerAsync<Potrero>(Id);
-        var c = Api.ListarAsync<Campana>(("IdPotrero", Id), ("Estado", EstadoRegistro.Activo));
-        var e = Api.ListarAsync<Evento>(("IdPotrero", Id), ("Estado", EstadoRegistro.Activo));
-        var t = Api.ListarAsync<Tarea>(("IdPotrero", Id), ("Estado", EstadoRegistro.Activo));
-        await Task.WhenAll(c, e, t);
-        (_campanas, _eventos, _tareas) = (c.Result, e.Result, t.Result);
-        _actual = _campanas.FirstOrDefault(x => x.EstadoCampana == EstadoCampana.EnCurso);
+        var historial = Api.HistorialPotreroAsync(Id);
+        var eventos = Api.EventosAsync(new FiltroEventos { IdPotrero = Id, Tamano = 50 });
+        _p = await Api.PotreroAsync(Id);
+        _historial = (await historial).OrderByDescending(c => c.FechaInicioPreparacion).ToList();
+        _eventos = await eventos;
+        _capas = new List<CapaMapa?> { CapaMapa.DePoligono(_p.PoligonoLimites, "#2e7d32", _p.NombreCodigo, Ha(_p.SuperficieHa)) }
+            .Concat(_eventos.Items.Select(e => CapaMapa.DePunto(e.Ubicacion?.Latitud, e.Ubicacion?.Longitud, CapaMapa.ColorSeveridad(e.Severidad),
+                e.TipoEvento, $"{Fecha(e.FechaHoraOcurrencia)} · {e.EstadoResolucion}", $"eventos/{e.IdEvento}")))
+            .ToList();
     }
 
-    private void NuevaCampana()
+    private async Task BajaAsync()
     {
-        _form = new Campana { IdPotrero = Id };
-        _mostrarForm = true;
+        _confirmarBaja = false;
+        if (await GuardarAsync(() => Api.DesactivarPotreroAsync(Id), "Potrero dado de baja.")) await RecargarAsync();
     }
 }

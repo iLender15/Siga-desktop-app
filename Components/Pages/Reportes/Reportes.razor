@@ -3,248 +3,267 @@
 
 <PageTitle>Reportes · SIGA</PageTitle>
 
-<RoleGate Roles="[Rol.AdministradorGeneral, Rol.AdministradorEmpresa, Rol.IngenieroAgronomo]">
-    <div class="encabezado">
-        <div>
-            <h1 class="mb-0">Reportes</h1>
-            <div class="text-muted small">HU-09 · Informes agronómicos, espaciales y financieros</div>
-        </div>
-        <div class="d-flex gap-2 no-print">
-            <button class="btn btn-outline-secondary btn-sm" onclick="window.print()">Imprimir</button>
-            <button class="btn btn-outline-secondary btn-sm" disabled title="Pendiente">Exportar Excel / PDF</button>
-        </div>
+<RoleGate Permitidos="Roles.Reportes">
+    <div class="d-flex justify-content-between align-items-center mb-3">
+        <h1 class="h3 mb-0">Reportes</h1>
+        <button class="btn btn-outline-secondary d-print-none" @onclick="ImprimirAsync">Imprimir / PDF</button>
     </div>
 
-    <ul class="nav nav-pills mb-3 no-print flex-wrap">
-        @foreach (var (clave, titulo, _) in _reportes)
-        {
-            <li class="nav-item">
-                <button class="nav-link @(_actual == clave ? "active" : "")" @onclick="() => Seleccionar(clave)">@titulo</button>
-            </li>
-        }
-    </ul>
-
-    <p class="text-muted small">@_reportes.First(r => r.Clave == _actual).Pregunta</p>
-
-    <div class="row g-2 mb-3 align-items-end no-print">
-        <div class="col-md-3">
-            <label class="form-label small">Establecimiento</label>
-            <select class="form-select form-select-sm" @bind="_f.IdEstablecimiento" @bind:after="AlCambiarEstablecimiento">
-                <option value="">Todos</option>
-                @foreach (var e in L.Establecimientos.Values.OrderBy(e => e.Nombre))
+    <div class="row g-3">
+        <div class="col-lg-3 d-print-none">
+            <div class="list-group mb-3">
+                @foreach (var (n, titulo, rf) in Lista)
                 {
-                    <option value="@e.IdEstablecimiento">@e.Nombre</option>
+                    var num = n;
+                    <button class="list-group-item list-group-item-action @(_reporte == num ? "active" : "")" @onclick="() => Elegir(num)">
+                        <div class="small fw-semibold">@num. @titulo</div>
+                        <div class="small opacity-75">@rf</div>
+                    </button>
                 }
-            </select>
-        </div>
-        <div class="col-md-2">
-            <label class="form-label small">Potrero</label>
-            <select class="form-select form-select-sm" @bind="_f.IdPotrero" @bind:after="() => _f.IdCampana = null">
-                <option value="">Todos</option>
-                @foreach (var p in L.Potreros.Values.Where(p => _f.IdEstablecimiento is null || p.IdEstablecimiento == _f.IdEstablecimiento).OrderBy(p => p.NombreCodigo))
-                {
-                    <option value="@p.IdPotrero">@p.NombreCodigo</option>
-                }
-            </select>
-        </div>
-        <div class="col-md-3">
-            <label class="form-label small">Campaña @(RequiereCampana ? "*" : "")</label>
-            <select class="form-select form-select-sm" @bind="_f.IdCampana">
-                <option value="">@(RequiereCampana ? "Seleccione…" : "Todas")</option>
-                @foreach (var c in CampanasFiltradas)
-                {
-                    <option value="@c.IdCampana">@c.NombreCampana — @L.Potrero(c.IdPotrero)</option>
-                }
-            </select>
-        </div>
-        @if (!RequiereCampana)
-        {
-            <div class="col-md-2">
-                <label class="form-label small">Desde</label>
-                <input type="date" class="form-control form-control-sm" @bind="_f.Desde" />
             </div>
-        }
-        <div class="col-md-2">
-            <button class="btn btn-sm btn-primary w-100" @onclick="Generar" disabled="@(Guardando || (RequiereCampana && _f.IdCampana is null) || EsPendiente)">Generar</button>
+        </div>
+        <div class="col-lg-9">
+            <div class="card mb-3 d-print-none">
+                <div class="card-body">
+                    <div class="row g-2">
+                        @if (Sesion.EsSuperAdmin)
+                        {
+                            <div class="col-md-4">
+                                <label class="form-label small mb-0">Empresa</label>
+                                <select class="form-select form-select-sm" @bind="_f.IdEmpresa" @bind:after="CambioEmpresa">
+                                    <option value="">Todas</option>
+                                    @foreach (var e in _empresas) { <option value="@e.IdEmpresa">@e.RazonSocial</option> }
+                                </select>
+                            </div>
+                        }
+                        <div class="col-md-4">
+                            <label class="form-label small mb-0">Establecimiento</label>
+                            <select class="form-select form-select-sm" @bind="_f.IdEstablecimiento" @bind:after="CambioEstablecimientoAsync">
+                                <option value="">@(_reporte == 1 ? "Seleccione…" : "Todos")</option>
+                                @foreach (var e in L.Establecimientos.Where(e => _f.IdEmpresa is null || e.IdEmpresa == _f.IdEmpresa)) { <option value="@e.IdEstablecimiento">@e.Nombre</option> }
+                            </select>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small mb-0">Potrero</label>
+                            <select class="form-select form-select-sm" @bind="_f.IdPotrero" @bind:after="CambioPotreroAsync" disabled="@(_potreros.Count == 0)">
+                                <option value="">Todos</option>
+                                @foreach (var p in _potreros) { <option value="@p.IdPotrero">@p.NombreCodigo</option> }
+                            </select>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small mb-0">Campaña @(_reporte == 1 ? "*" : "")</label>
+                            <select class="form-select form-select-sm" @bind="_f.IdCampana" disabled="@(_campanas.Count == 0)">
+                                <option value="">@(_reporte == 1 ? "Seleccione…" : "Todas")</option>
+                                @foreach (var c in _campanas) { <option value="@c.IdCampana">@c.NombrePotrero · @c.NombreCampana</option> }
+                            </select>
+                        </div>
+                        @if (_reporte != 1)
+                        {
+                            <div class="col-md-2">
+                                <label class="form-label small mb-0">Desde</label>
+                                <input type="date" class="form-control form-control-sm" @bind="_f.Desde" />
+                            </div>
+                            <div class="col-md-2">
+                                <label class="form-label small mb-0">Hasta</label>
+                                <input type="date" class="form-control form-control-sm" @bind="_f.Hasta" />
+                            </div>
+                        }
+                        @if (_reporte is 2 or 3 or 4 or 7 or 8)
+                        {
+                            <div class="col-md-4">
+                                <label class="form-label small mb-0">Categoría</label>
+                                <select class="form-select form-select-sm" @bind="_f.Categoria">
+                                    <option value="">Biológicos y climáticos</option>
+                                    @foreach (var c in CategoriasEvento.Todas) { <option value="@c">@CategoriasEvento.Texto(c)</option> }
+                                </select>
+                            </div>
+                        }
+                        @if (_reporte is 2 or 3 or 7 or 8)
+                        {
+                            <div class="col-md-4">
+                                <label class="form-label small mb-0">Tipo de evento</label>
+                                <select class="form-select form-select-sm" @bind="_f.IdTipoEvento">
+                                    <option value="">Todos</option>
+                                    @foreach (var t in L.TiposEvento.Where(t => _f.Categoria is null or "" || t.Categoria == _f.Categoria)) { <option value="@t.Id">@t.Nombre</option> }
+                                </select>
+                            </div>
+                        }
+                        @if (_reporte is 4)
+                        {
+                            <div class="col-md-4 d-flex align-items-end">
+                                <div class="form-check">
+                                    <input class="form-check-input" type="checkbox" id="sct" checked="@(_f.SoloConTareas == true)" @onchange="e => _f.SoloConTareas = e.Value is true ? true : null" />
+                                    <label class="form-check-label small" for="sct">Sólo eventos con tareas</label>
+                                </div>
+                            </div>
+                        }
+                        @if (_reporte is 8)
+                        {
+                            <div class="col-md-4">
+                                <label class="form-label small mb-0">Agrupar por</label>
+                                <select class="form-select form-select-sm" @bind="_f.Agrupacion">
+                                    <option value="potrero">Potrero</option>
+                                    <option value="celda">Celdas de grilla (mapa de calor)</option>
+                                </select>
+                            </div>
+                            @if (_f.Agrupacion == "celda")
+                            {
+                                <div class="col-md-3">
+                                    <label class="form-label small mb-0">Tamaño de celda (m)</label>
+                                    <input type="number" min="10" max="5000" step="10" class="form-control form-control-sm" @bind="_f.TamanoCeldaMetros" />
+                                </div>
+                            }
+                        }
+                        <div class="col-12 d-flex gap-2 mt-2">
+                            <button class="btn btn-primary btn-sm" disabled="@(_reporte == 1 && _f.IdCampana is null)" @onclick="Generar">Generar reporte</button>
+                            <button class="btn btn-outline-secondary btn-sm" @onclick="Limpiar">Limpiar filtros</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <Alertas Error="@Error" />
+
+            <div class="d-none d-print-block mb-2">
+                <h2 class="h4">@Lista.First(x => x.Item1 == _reporte).Item2</h2>
+                <div class="small">Generado @Fecha(Hora.Ahora) por @Sesion.Nombre · @DescripcionFiltros()</div>
+            </div>
+
+            @if (_version == 0)
+            {
+                <p class="text-muted">Elija los filtros y presione <strong>Generar reporte</strong>.</p>
+            }
+            else
+            {
+                @switch (_reporte)
+                {
+                    case 1: <ReporteLineaTiempo Filtro="_snapshot" Version="_version" /> break;
+                    case 2: <ReporteEventos Filtro="_snapshot" Version="_version" /> break;
+                    case 3: <ReporteRegistros Filtro="_snapshot" Version="_version" /> break;
+                    case 4: <ReporteTrazabilidad Filtro="_snapshot" Version="_version" /> break;
+                    case 5: <ReporteRecursos Filtro="_snapshot" Version="_version" /> break;
+                    case 6: <ReporteCostos Filtro="_snapshot" Version="_version" /> break;
+                    case 7: <ReporteEficacia Filtro="_snapshot" Version="_version" /> break;
+                    case 8: <ReporteZonas Filtro="_snapshot" Version="_version" /> break;
+                }
+            }
         </div>
     </div>
-
-    <Alertas Error="@Error" />
-
-    @if (Guardando)
-    {
-        <Spinner Texto="Generando reporte…" />
-    }
-    else
-    {
-        @switch (_actual)
-        {
-            case "cronologico" when _cronologia is not null:
-                <h5>@L.Campana(_f.IdCampana) — @L.Potrero(L.Campanas.GetValueOrDefault(_f.IdCampana!.Value)?.IdPotrero)</h5>
-                <ul class="cronologia">
-                    @foreach (var i in _cronologia)
-                    {
-                        <li class="t-@i.Tipo">
-                            <div class="small text-muted">@Fecha(i.Fecha) · @i.Tipo.Texto() @(i.IdUsuario is null ? "" : "· " + L.Usuario(i.IdUsuario))</div>
-                            <div>@i.Titulo</div>
-                            @if (!string.IsNullOrEmpty(i.Detalle))
-                            {
-                                <div class="small">@i.Detalle</div>
-                            }
-                        </li>
-                    }
-                </ul>
-                break;
-
-            case "fitosanitario" when _fito is not null:
-                <div class="row g-3 mb-3">
-                    @foreach (var g in _fito.GroupBy(f => f.IdTipoEvento).OrderByDescending(g => g.Count()))
-                    {
-                        <div class="col-6 col-md-3 col-xl-2"><Kpi Titulo="@L.TipoEvento(g.Key)" Valor="@g.Count().ToString()" /></div>
-                    }
-                </div>
-                <div class="card">
-                    <table class="table table-sm mb-0">
-                        <thead><tr><th>Fecha</th><th>Tipo</th><th>Agente</th><th>Severidad</th><th>Establecimiento</th><th>Potrero</th><th>Campaña</th><th>Registró</th></tr></thead>
-                        <tbody>
-                            @foreach (var f in _fito)
-                            {
-                                <tr>
-                                    <td class="text-nowrap"><a href="eventos/@f.IdEvento">@Fecha(f.FechaHoraOcurrencia)</a></td>
-                                    <td>@L.TipoEvento(f.IdTipoEvento)</td>
-                                    <td>@f.SubtipoAgente</td>
-                                    <td><Badge Valor="f.Severidad" /></td>
-                                    <td>@L.Establecimiento(f.IdEstablecimiento)</td>
-                                    <td>@L.Potrero(f.IdPotrero)</td>
-                                    <td>@L.Campana(f.IdCampana)</td>
-                                    <td>@L.Usuario(f.IdUsuarioRegistro)</td>
-                                </tr>
-                            }
-                        </tbody>
-                    </table>
-                </div>
-                break;
-
-            case "trazabilidad" when _traza is not null:
-                @foreach (var fila in _traza)
-                {
-                    <div class="card mb-3">
-                        <div class="card-header d-flex justify-content-between">
-                            <span>
-                                <a href="eventos/@fila.Evento.IdEvento" class="fw-semibold">@L.TipoEvento(fila.Evento.IdTipoEvento)@(fila.Evento.SubtipoAgente is null ? "" : ": " + fila.Evento.SubtipoAgente)</a>
-                                <span class="small text-muted ms-2">@L.Potrero(fila.Evento.IdPotrero) · @Fecha(fila.Evento.FechaHoraOcurrencia)</span>
-                            </span>
-                            <Badge Valor="fila.Evento.EstadoResolucion" />
-                        </div>
-                        @if (fila.Tareas.Count == 0)
-                        {
-                            <div class="card-body small text-muted">Sin tareas de respuesta.</div>
-                        }
-                        else
-                        {
-                            <table class="table table-sm mb-0">
-                                <thead><tr><th>Tarea</th><th>Realizada</th><th>Insumos</th><th>Maquinaria</th><th>Resultado</th></tr></thead>
-                                <tbody>
-                                    @foreach (var r in fila.Tareas)
-                                    {
-                                        <tr>
-                                            <td><a href="tareas/@r.Tarea.IdTarea">@L.TipoTarea(r.Tarea.IdTipoTarea)</a></td>
-                                            <td>@Fecha(r.Tarea.FechaHoraRealizacion)</td>
-                                            <td class="small">@string.Join(", ", r.Insumos.Select(i => $"{L.Insumo(i.IdInsumo)} ({i.DosisPorHa:N2} {i.UnidadMedida}/ha)"))</td>
-                                            <td class="small">@string.Join(", ", r.Maquinaria.Select(m => L.Maquinaria(m.IdMaquinaria)))</td>
-                                            <td>
-                                                @if (r.Vinculo.SolucionoProblema is { } s)
-                                                {
-                                                    <Badge Valor="s" /> <span class="small text-muted">@r.Vinculo.TiempoTranscurridoHoras?.ToString("N0") h</span>
-                                                }
-                                                else
-                                                {
-                                                    <span class="small text-muted">Sin evaluar</span>
-                                                }
-                                            </td>
-                                        </tr>
-                                    }
-                                </tbody>
-                            </table>
-                        }
-                    </div>
-                }
-                break;
-
-            case "costos" when _costos is not null:
-                <h5>@L.Campana(_f.IdCampana) — @L.Potrero(L.Campanas.GetValueOrDefault(_f.IdCampana!.Value)?.IdPotrero)</h5>
-                <CostosCampana Reporte="_costos" />
-                break;
-
-            case "eficacia":
-                <Pendiente Titulo="RF-24 · Eficacia de tratamientos">
-                    Comparación de combinaciones tarea + insumos por tipo de evento/agente, con % de éxito y tiempo medio de resolución.
-                    Los datos ya se capturan (evaluaciones Evento–Tarea); falta la vista de análisis.
-                </Pendiente>
-                break;
-
-            case "espacial":
-                <Pendiente Titulo="RF-25 · Frecuencia espacial de problemas">
-                    Mapa de calor de eventos adversos por potrero y zona (PostGIS). Depende de la integración de mapas
-                    y de la definición de ambientes/lotes internos (Sección 8 B.4).
-                </Pendiente>
-                break;
-
-            default:
-                <div class="text-muted">Seleccione los filtros y presione <strong>Generar</strong>.</div>
-                break;
-        }
-    }
 </RoleGate>
 
 @code {
-    private readonly (string Clave, string Titulo, string Pregunta)[] _reportes =
+    private static readonly (int, string, string)[] Lista =
     [
-        ("cronologico", "Cronología de campaña", "RF-20 · ¿Qué ocurrió en un potrero durante una campaña?"),
-        ("fitosanitario", "Fitosanitario y climático", "RF-21 · ¿Qué malezas, plagas, enfermedades o eventos climáticos aparecieron y quién los registró?"),
-        ("trazabilidad", "Trazabilidad evento–tarea", "RF-22 · ¿Qué tareas, insumos y maquinaria se usaron en respuesta a cada evento?"),
-        ("costos", "Costos de campaña", "RF-23 · ¿Cuánto costó la campaña?"),
-        ("eficacia", "Eficacia de tratamientos", "RF-24 · ¿Qué tratamientos funcionaron mejor y en menos tiempo?"),
-        ("espacial", "Zonas problemáticas", "RF-25 · ¿Qué zonas presentan problemas con mayor frecuencia?")
+        (1, "Línea de tiempo de campaña", "Eventos, fotos y tareas en orden cronológico · RF-20"),
+        (2, "Eventos por ubicación", "Malezas, plagas, enfermedades y clima por establecimiento, potrero y campaña · RF-21"),
+        (3, "Registro de eventos por usuario", "Quién registró cada evento · RF-21"),
+        (4, "Trazabilidad de eventos", "Evento → tareas → insumos y maquinaria · RF-22"),
+        (5, "Insumos y maquinaria", "Uso de productos y equipos · RF-22"),
+        (6, "Costos por campaña", "Costo acumulado y desglosado · RF-23"),
+        (7, "Eficacia de tratamientos", "Resultados y tiempos de resolución · RF-24"),
+        (8, "Zonas problemáticas", "Mapa de eventos adversos frecuentes · RF-25")
     ];
 
-    private string _actual = "cronologico";
-    private FiltroReporte _f = new();
-    private List<ItemCronologia>? _cronologia;
-    private List<FilaFitosanitaria>? _fito;
-    private List<FilaTrazabilidad>? _traza;
-    private CostoCampanaReporte? _costos;
+    [SupplyParameterFromQuery(Name = "r")] public int? ReporteInicial { get; set; }
+    [SupplyParameterFromQuery(Name = "campana")] public Guid? CampanaInicial { get; set; }
 
-    private bool RequiereCampana => _actual is "cronologico" or "costos";
-    private bool EsPendiente => _actual is "eficacia" or "espacial";
+    private int _reporte = 2;
+    private FiltroReporte _f = new() { Agrupacion = "potrero", TamanoCeldaMetros = 250 };
+    private FiltroReporte _snapshot = new();
+    private int _version;
+    private List<EmpresaResponse> _empresas = [];
+    private List<PotreroResponse> _potreros = [];
+    private List<CampanaResponse> _campanas = [];
+    private bool _inicializado;
 
-    private IEnumerable<Campana> CampanasFiltradas => L.Campanas.Values
-        .Where(c => c.Estado == EstadoRegistro.Activo)
-        .Where(c => _f.IdPotrero is null || c.IdPotrero == _f.IdPotrero)
-        .Where(c => _f.IdEstablecimiento is null || L.Potreros.GetValueOrDefault(c.IdPotrero)?.IdEstablecimiento == _f.IdEstablecimiento)
-        .OrderByDescending(c => c.FechaInicio);
-
-    private void Seleccionar(string clave)
+    protected override async Task CargarAsync()
     {
-        _actual = clave;
-        Error = null;
-        (_cronologia, _fito, _traza, _costos) = (null, null, null, null);
+        if (_inicializado || !Puede(Roles.Reportes)) return;
+        _inicializado = true;
+        await L.TodoAsync();
+        if (Sesion.EsSuperAdmin) _empresas = await Api.TodasLasEmpresasAsync();
+        if (ReporteInicial is >= 1 and <= 8) _reporte = ReporteInicial.Value;
+        if (CampanaInicial is { } idc)
+        {
+            var c = await Api.CampanaAsync(idc);
+            _f.IdEstablecimiento = c.IdEstablecimiento;
+            await CambioEstablecimientoAsync();
+            _f.IdCampana = idc;
+            Generar();
+        }
     }
 
-    private void AlCambiarEstablecimiento()
+    private void Elegir(int n)
+    {
+        _reporte = n;
+        _version = 0;
+    }
+
+    private void Generar()
+    {
+        _snapshot = _f.Clonar();
+        if (_snapshot.Agrupacion != "celda") _snapshot.TamanoCeldaMetros = null;
+        if (_reporte != 8) { _snapshot.Agrupacion = null; _snapshot.TamanoCeldaMetros = null; }
+        _version++;
+    }
+
+    private async Task Limpiar()
+    {
+        _f = new() { Agrupacion = "potrero", TamanoCeldaMetros = 250 };
+        _potreros = [];
+        _campanas = [];
+        _version = 0;
+        await Task.CompletedTask;
+    }
+
+    private void CambioEmpresa()
+    {
+        _f.IdEstablecimiento = null;
+        _f.IdPotrero = null;
+        _f.IdCampana = null;
+        _potreros = [];
+        _campanas = [];
+    }
+
+    private async Task CambioEstablecimientoAsync()
     {
         _f.IdPotrero = null;
         _f.IdCampana = null;
+        await EjecutarAsync(async () =>
+        {
+            if (_f.IdEstablecimiento is { } id)
+            {
+                var p = Api.TodosLosPotrerosAsync(new FiltroPotreros { IdEstablecimiento = id, IncluirInactivos = true });
+                var c = Api.TodasLasCampanasAsync(new FiltroCampanas { IdEstablecimiento = id });
+                _potreros = await p;
+                _campanas = (await c).OrderByDescending(x => x.FechaInicioPreparacion).ToList();
+            }
+            else
+            {
+                _potreros = [];
+                _campanas = [];
+            }
+        });
     }
 
-    private Task Generar() => GuardarAsync(async () =>
+    private async Task CambioPotreroAsync()
     {
-        switch (_actual)
-        {
-            case "cronologico": _cronologia = await Api.ReporteCronologicoAsync(_f.IdCampana!.Value); break;
-            case "costos": _costos = await Api.ReporteCostosAsync(_f.IdCampana!.Value); break;
-            case "fitosanitario": _fito = await Api.ReporteFitosanitarioAsync(_f); break;
-            case "trazabilidad": _traza = await Api.ReporteTrazabilidadAsync(_f); break;
-        }
-    }, null!);
+        _f.IdCampana = null;
+        if (_f.IdEstablecimiento is not { } id) return;
+        await EjecutarAsync(async () =>
+            _campanas = (await Api.TodasLasCampanasAsync(new FiltroCampanas { IdEstablecimiento = id, IdPotrero = _f.IdPotrero }))
+                .OrderByDescending(x => x.FechaInicioPreparacion).ToList());
+    }
+
+    private string DescripcionFiltros()
+    {
+        var partes = new List<string>();
+        if (_snapshot.IdEstablecimiento is { } e) partes.Add(L.Establecimientos.FirstOrDefault(x => x.IdEstablecimiento == e)?.Nombre ?? "");
+        if (_snapshot.IdPotrero is { } p) partes.Add("Potrero " + _potreros.FirstOrDefault(x => x.IdPotrero == p)?.NombreCodigo);
+        if (_snapshot.IdCampana is { } c) partes.Add(_campanas.FirstOrDefault(x => x.IdCampana == c)?.NombreCampana ?? "");
+        if (_snapshot.Desde is { } d) partes.Add($"desde {d:dd/MM/yyyy}");
+        if (_snapshot.Hasta is { } h) partes.Add($"hasta {h:dd/MM/yyyy}");
+        if (!string.IsNullOrEmpty(_snapshot.Categoria)) partes.Add(CategoriasEvento.Texto(_snapshot.Categoria));
+        return partes.Count == 0 ? "Sin filtros" : string.Join(" · ", partes);
+    }
 }

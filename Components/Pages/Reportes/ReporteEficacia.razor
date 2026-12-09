@@ -1,0 +1,68 @@
+@inherits ReporteBase
+
+<Alertas Error="@Error" Exito="@Exito" />
+@if (Cargando && _r is null)
+{
+    <Spinner />
+}
+else if (_r is { } r)
+{
+    <div class="d-flex justify-content-between align-items-center mb-1">
+        <span class="small text-muted">
+            Índice de eficacia: Totalmente = 1, Parcialmente = 0,5, No = 0. Tiempos medidos entre la realización de la tarea y la comprobación,
+            y desde la detección del evento.
+        </span>
+        <button class="btn btn-sm btn-outline-secondary d-print-none" disabled="@Guardando" @onclick="CsvAsync">Exportar CSV</button>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-sm table-hover align-middle">
+            <thead><tr><th>Problema</th><th>Tratamiento</th><th class="text-end">Eval.</th><th style="min-width:160px">Resultado</th><th class="text-end">% éxito</th><th class="text-end">Índice</th><th class="text-end">Resolución prom. / mín.</th><th class="text-end">Desde detección</th><th class="text-end">Costo prom.</th></tr></thead>
+            <tbody>
+                @foreach (var f in r.Items)
+                {
+                    <tr>
+                        <td>@f.TipoEvento <Badge Valor="@f.Categoria" /><div class="small text-muted">@f.Agente</div></td>
+                        <td>@f.TipoTarea<div class="small text-muted">@f.Insumos</div></td>
+                        <td class="text-end">@f.Evaluaciones</td>
+                        <td>
+                            <div class="progress" style="height:14px" title="@f.Totalmente totalmente · @f.Parcialmente parcialmente · @f.NoSoluciono no">
+                                <div class="progress-bar bg-success" style="width:@Pct(f.Totalmente, f.Evaluaciones)%"></div>
+                                <div class="progress-bar bg-warning" style="width:@Pct(f.Parcialmente, f.Evaluaciones)%"></div>
+                                <div class="progress-bar bg-danger" style="width:@Pct(f.NoSoluciono, f.Evaluaciones)%"></div>
+                            </div>
+                            <div class="small text-muted">@f.Totalmente / @f.Parcialmente / @f.NoSoluciono</div>
+                        </td>
+                        <td class="text-end">@Num(f.PorcentajeExito, 1) %</td>
+                        <td class="text-end fw-semibold">@Num(f.IndiceEficacia, 2)</td>
+                        <td class="text-end small">@Horas(f.PromedioHorasResolucion) / @Horas(f.MinimoHorasResolucion)</td>
+                        <td class="text-end small">@Horas(f.PromedioHorasDesdeDeteccion)</td>
+                        <td class="text-end">@Dinero(f.CostoPromedio)</td>
+                    </tr>
+                }
+                @if (r.Items.Count == 0) { <tr><td colspan="9" class="text-muted">Todavía no hay tratamientos evaluados para estos filtros.</td></tr> }
+            </tbody>
+        </table>
+    </div>
+    <Paginador Pagina="r.Pagina" TotalPaginas="r.TotalPaginas" TotalItems="r.TotalItems" IrA="IrAAsync" />
+}
+
+@code {
+    private PaginaResultado<EficaciaTratamientoFila>? _r;
+
+    protected override async Task ConsultarAsync() => _r = await Api.ReporteEficaciaAsync(FiltroPagina());
+
+    private static string Pct(int parte, int total) =>
+        (total == 0 ? 0 : parte * 100.0 / total).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture);
+
+    private Task CsvAsync() => ExportarAsync(async () =>
+    {
+        var filas = await TodoAsync(Api.ReporteEficaciaAsync);
+        await Exportar.CsvAsync("eficacia_tratamientos", filas,
+            new Columna<EficaciaTratamientoFila>("Tipo de evento", f => f.TipoEvento), new("Categoría", f => CategoriasEvento.Texto(f.Categoria)),
+            new("Agente", f => f.Agente), new("Tipo de tarea", f => f.TipoTarea), new("Insumos", f => f.Insumos), new("Evaluaciones", f => f.Evaluaciones),
+            new("Totalmente", f => f.Totalmente), new("Parcialmente", f => f.Parcialmente), new("No", f => f.NoSoluciono),
+            new("% éxito", f => f.PorcentajeExito), new("Índice de eficacia", f => f.IndiceEficacia),
+            new("Horas promedio de resolución", f => f.PromedioHorasResolucion), new("Horas mínimas de resolución", f => f.MinimoHorasResolucion),
+            new("Horas promedio desde detección", f => f.PromedioHorasDesdeDeteccion), new("Costo promedio (US$)", f => f.CostoPromedio));
+    });
+}

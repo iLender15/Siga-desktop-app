@@ -1,0 +1,37 @@
+@* Tabla compacta de tareas reutilizada en inicio, campañas y eventos. *@
+<div class="card">
+    <div class="card-header d-flex justify-content-between">
+        <span>@Titulo</span>
+        @if (Acciones is not null) { @Acciones }
+    </div>
+    <div class="table-responsive">
+        <table class="table table-sm table-hover mb-0">
+            <thead>
+                <tr><th>Tipo</th><th>Ubicación</th><th>Programada</th><th>Ejecutor</th><th>Estado</th><th class="text-end">Costo</th></tr>
+            </thead>
+            <tbody>
+                @foreach (var t in Tareas)
+                {
+                    <tr class="@(t.EstadoRegistro != EstadosRegistro.Activo ? "text-muted" : "")">
+                        <td><a href="tareas/@t.IdTarea">@t.TipoTarea</a>@if (t.EstadoRegistro != EstadosRegistro.Activo) { <span class="ms-1"><Badge Valor="@t.EstadoRegistro" /></span> }</td>
+                        <td>@t.NombreEstablecimiento › @t.NombrePotrero<div class="small text-muted">@t.NombreCampana</div></td>
+                        <td class="@(t.EstadoTarea == EstadosTarea.Pendiente && t.FechaProgramada < Hora.Hoy ? "text-danger fw-semibold" : "")">@t.FechaProgramada.ToString("dd/MM/yyyy")</td>
+                        <td>@(t.NombreUsuarioEjecutor ?? "Sin asignar")@if (t.EsContratista) { <span class="badge text-bg-light border ms-1">Contratista</span> }</td>
+                        <td><Badge Valor="@t.EstadoTarea" /></td>
+                        <td class="text-end">@(t.EstadoTarea == EstadosTarea.Realizada ? $"US$ {t.CostoTotalCalculado:N2}" : "—")</td>
+                    </tr>
+                }
+                @if (Tareas.Count == 0)
+                {
+                    <tr><td colspan="6" class="text-muted">Sin tareas.</td></tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</div>
+
+@code {
+    [Parameter] public string Titulo { get; set; } = "Tareas";
+    [Parameter, EditorRequired] public List<TareaResponse> Tareas { get; set; } = [];
+    [Parameter] public RenderFragment? Acciones { get; set; }
+}

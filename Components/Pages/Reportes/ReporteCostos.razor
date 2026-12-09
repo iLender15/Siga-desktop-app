@@ -1,0 +1,60 @@
+@inherits ReporteBase
+
+<Alertas Error="@Error" Exito="@Exito" />
+@if (Cargando && _r is null)
+{
+    <Spinner />
+}
+else if (_r is { } r)
+{
+    <div class="d-flex justify-content-between align-items-center mb-1">
+        <span class="small text-muted">Costo por hectárea = costo total / superficie del potrero. Abra una campaña para ver el desglose completo.</span>
+        <button class="btn btn-sm btn-outline-secondary d-print-none" disabled="@Guardando" @onclick="CsvAsync">Exportar CSV</button>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-sm table-hover">
+            <thead><tr><th>Campaña</th><th>Ubicación</th><th>Estado</th><th class="text-end">Tareas</th><th class="text-end">Insumos</th><th class="text-end">Maquinaria</th><th class="text-end">M. obra</th><th class="text-end">Contratistas</th><th class="text-end">Total</th><th class="text-end">US$/ha</th></tr></thead>
+            <tbody>
+                @foreach (var c in r.Items)
+                {
+                    <tr>
+                        <td><a href="campanas/@c.IdCampana/costos">@c.Campana</a><div class="small text-muted">@c.Cultivo · @Fecha(c.FechaInicioPreparacion)</div></td>
+                        <td class="small">@c.Establecimiento › @c.Potrero</td>
+                        <td><Badge Valor="@c.EstadoCampana" /></td>
+                        <td class="text-end">@c.TareasRealizadas</td>
+                        <td class="text-end">@Dinero(c.CostoInsumos)</td>
+                        <td class="text-end">@Dinero(c.CostoMaquinaria)</td>
+                        <td class="text-end">@Dinero(c.CostoManoObraInterna)</td>
+                        <td class="text-end">@Dinero(c.CostoContratistas)</td>
+                        <td class="text-end fw-semibold">@Dinero(c.CostoTotal)</td>
+                        <td class="text-end">@(c.SuperficieHa > 0 ? Dinero(c.CostoTotal / (decimal)c.SuperficieHa) : "—")</td>
+                    </tr>
+                }
+                @if (r.Items.Count == 0) { <tr><td colspan="10" class="text-muted">Sin campañas.</td></tr> }
+            </tbody>
+            @if (r.Items.Count > 0)
+            {
+                <tfoot><tr class="fw-semibold"><td colspan="3">Total página</td><td class="text-end">@r.Items.Sum(c => c.TareasRealizadas)</td><td class="text-end">@Dinero(r.Items.Sum(c => c.CostoInsumos))</td><td class="text-end">@Dinero(r.Items.Sum(c => c.CostoMaquinaria))</td><td class="text-end">@Dinero(r.Items.Sum(c => c.CostoManoObraInterna))</td><td class="text-end">@Dinero(r.Items.Sum(c => c.CostoContratistas))</td><td class="text-end">@Dinero(r.Items.Sum(c => c.CostoTotal))</td><td></td></tr></tfoot>
+            }
+        </table>
+    </div>
+    <Paginador Pagina="r.Pagina" TotalPaginas="r.TotalPaginas" TotalItems="r.TotalItems" IrA="IrAAsync" />
+}
+
+@code {
+    private PaginaResultado<CostoCampanaFila>? _r;
+
+    protected override async Task ConsultarAsync() => _r = await Api.ReporteCostosAsync(FiltroPagina());
+
+    private Task CsvAsync() => ExportarAsync(async () =>
+    {
+        var filas = await TodoAsync(Api.ReporteCostosAsync);
+        await Exportar.CsvAsync("costos_campanas", filas,
+            new Columna<CostoCampanaFila>("Campaña", c => c.Campana), new("Cultivo", c => c.Cultivo), new("Estado", c => c.EstadoCampana),
+            new("Establecimiento", c => c.Establecimiento), new("Potrero", c => c.Potrero), new("Inicio", c => c.FechaInicioPreparacion),
+            new("Fin", c => c.FechaFinCierre), new("Superficie (ha)", c => c.SuperficieHa), new("Tareas realizadas", c => c.TareasRealizadas),
+            new("Insumos (US$)", c => c.CostoInsumos), new("Maquinaria (US$)", c => c.CostoMaquinaria), new("Mano de obra interna (US$)", c => c.CostoManoObraInterna),
+            new("Contratistas (US$)", c => c.CostoContratistas), new("Total (US$)", c => c.CostoTotal),
+            new("US$/ha", c => c.SuperficieHa > 0 ? Math.Round(c.CostoTotal / (decimal)c.SuperficieHa, 2) : (decimal?)null));
+    });
+}

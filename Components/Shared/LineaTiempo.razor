@@ -1,0 +1,100 @@
+@inject SigaApi Api
+@* Línea de tiempo de una campaña (reporte 1, RF-20): eventos, tareas realizadas y fotografías en orden cronológico. *@
+@if (_error is not null)
+{
+    <div class="alert alert-danger">@_error</div>
+}
+else if (_items is null)
+{
+    <Spinner />
+}
+else if (_items.Count == 0)
+{
+    <p class="text-muted">La campaña todavía no tiene eventos, tareas realizadas ni fotografías.</p>
+}
+else
+{
+    <div class="d-flex flex-wrap gap-2 mb-2 d-print-none">
+        @foreach (var t in new[] { "Evento", "Tarea", "Fotografia" })
+        {
+            var tipo = t;
+            <div class="form-check form-check-inline">
+                <input class="form-check-input" type="checkbox" id="lt-@tipo" checked="@(!_ocultos.Contains(tipo))" @onchange="() => Alternar(tipo)" />
+                <label class="form-check-label small" for="lt-@tipo">@Texto(tipo) (@_items.Count(i => i.Tipo == tipo))</label>
+            </div>
+        }
+    </div>
+    <ul class="cronologia list-unstyled">
+        @foreach (var grupo in _items.Where(i => !_ocultos.Contains(i.Tipo)).GroupBy(i => DateOnly.FromDateTime(Hora.ALocal(i.Fecha).DateTime)))
+        {
+            <li class="cronologia-dia">@grupo.Key.ToString("dddd d 'de' MMMM 'de' yyyy")</li>
+            @foreach (var i in grupo)
+            {
+                <li class="cronologia-item cronologia-@i.Tipo.ToLowerInvariant()">
+                    <div class="d-flex justify-content-between gap-2">
+                        <div>
+                            <span class="text-muted small me-2">@Hora.ALocal(i.Fecha).ToString("HH:mm")</span>
+                            <span class="badge text-bg-light border me-1">@Texto(i.Tipo)</span>
+                            <a href="@Enlace(i)" class="fw-semibold">@i.Titulo</a>
+                            @if (i.Estado is { } est && i.Tipo != "Fotografia") { <span class="ms-1"><Badge Valor="@est" /></span> }
+                        </div>
+                        @if (i.Costo is { } costo) { <span class="text-nowrap">US$ @costo.ToString("N2")</span> }
+                    </div>
+                    @if (!string.IsNullOrWhiteSpace(i.Detalle)) { <div class="small">@i.Detalle</div> }
+                    @if (i.NombreUsuario is { } u) { <div class="small text-muted">@u</div> }
+                </li>
+            }
+        }
+    </ul>
+    @if (_total > _items.Count)
+    {
+        <button class="btn btn-sm btn-outline-secondary d-print-none" @onclick="MasAsync">Cargar más (@_items.Count de @_total)</button>
+    }
+}
+
+@code {
+    [Parameter, EditorRequired] public Guid IdCampana { get; set; }
+    /// <summary>Recibe los ítems cargados (para exportación desde la página contenedora).</summary>
+    [Parameter] public EventCallback<List<ItemLineaTiempo>> Cargado { get; set; }
+
+    private List<ItemLineaTiempo>? _items;
+    private int _pagina, _total;
+    private string? _error;
+    private readonly HashSet<string> _ocultos = [];
+    private Guid _cargada;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_cargada == IdCampana) return;
+        _cargada = IdCampana;
+        _items = null;
+        _pagina = 0;
+        await MasAsync();
+    }
+
+    private async Task MasAsync()
+    {
+        try
+        {
+            var r = await Api.ReporteLineaTiempoAsync(IdCampana, ++_pagina);
+            (_items ??= []).AddRange(r.Items.Items);
+            _total = r.Items.TotalItems;
+            await Cargado.InvokeAsync(_items);
+        }
+        catch (ApiException ex) { _error = ex.Message; }
+    }
+
+    private void Alternar(string tipo)
+    {
+        if (!_ocultos.Remove(tipo)) _ocultos.Add(tipo);
+    }
+
+    private static string Texto(string tipo) => tipo switch { "Fotografia" => "Fotografía", "Tarea" => "Tarea realizada", _ => tipo };
+
+    private static string Enlace(ItemLineaTiempo i) => i.Tipo switch
+    {
+        "Evento" => $"eventos/{i.Id}",
+        "Tarea" => $"tareas/{i.Id}",
+        _ => i.Titulo.Contains("evento", StringComparison.OrdinalIgnoreCase) ? $"eventos/{i.IdRelacionado}" : $"tareas/{i.IdRelacionado}"
+    };
+}

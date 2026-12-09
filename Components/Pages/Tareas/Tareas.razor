@@ -1,52 +1,78 @@
 @page "/tareas"
 @inherits SigaPage
 
-<PageTitle>Tareas · SIGA</PageTitle>
+<PageTitle>@(Sesion.EsContratista ? "Mis tareas" : "Tareas") · SIGA</PageTitle>
 
-<div class="encabezado">
-    <div>
-        <h1 class="mb-0">@(_esContratista ? "Mis tareas asignadas" : "Tareas")</h1>
-        <div class="text-muted small">RF-14 / RF-15 · Intervenciones planificadas y ejecutadas</div>
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <h1 class="h3 mb-0">@(Sesion.EsContratista ? "Mis tareas asignadas" : "Tareas")</h1>
+    <div class="d-flex gap-2">
+        <button class="btn btn-outline-secondary" disabled="@(_pagina.TotalItems == 0 || Guardando)" @onclick="ExportarAsync">Exportar CSV</button>
+        @if (Puede(Roles.PersonalEmpresa))
+        {
+            <a class="btn btn-primary" href="tareas/nueva">Nueva tarea</a>
+        }
     </div>
-    @if (PuedeGestionarAgronomia)
+</div>
+
+<div class="row g-2 mb-3">
+    @if (!Sesion.EsContratista)
     {
-        <a class="btn btn-primary" href="tareas/nueva">+ Nueva tarea</a>
+        <div class="col-md-3">
+            <select class="form-select" @bind="_filtro.IdEstablecimiento" @bind:after="() => IrAAsync(1)">
+                <option value="">Todos los establecimientos</option>
+                @foreach (var e in L.Establecimientos) { <option value="@e.IdEstablecimiento">@e.Nombre</option> }
+            </select>
+        </div>
+    }
+    <div class="col-md-2">
+        <select class="form-select" @bind="_filtro.IdTipoTarea" @bind:after="() => IrAAsync(1)">
+            <option value="">Todos los tipos</option>
+            @foreach (var t in L.TiposTarea) { <option value="@t.Id">@t.Nombre</option> }
+        </select>
+    </div>
+    <div class="col-md-2">
+        <select class="form-select" @bind="_filtro.EstadoTarea" @bind:after="() => IrAAsync(1)">
+            <option value="">Todos los estados</option>
+            @foreach (var s in EstadosTarea.Todos) { <option value="@s">@s</option> }
+        </select>
+    </div>
+    @if (_usuarios.Count > 0)
+    {
+        <div class="col-md-3">
+            <select class="form-select" @bind="_filtro.IdUsuarioEjecutor" @bind:after="() => IrAAsync(1)">
+                <option value="">Cualquier ejecutor</option>
+                @foreach (var u in _usuarios) { <option value="@u.IdUsuario">@u.NombreCompleto (@u.Rol.Texto())</option> }
+            </select>
+        </div>
+    }
+    @if (!Sesion.EsContratista)
+    {
+        <div class="col-md-2">
+            <select class="form-select" @bind="_contratista" @bind:after="() => IrAAsync(1)">
+                <option value="">Internas y contratistas</option>
+                <option value="no">Sólo personal interno</option>
+                <option value="si">Sólo contratistas</option>
+            </select>
+        </div>
+    }
+    <div class="col-md-2"><input type="date" class="form-control" title="Programada desde" @bind="_filtro.Desde" @bind:after="() => IrAAsync(1)" /></div>
+    <div class="col-md-2"><input type="date" class="form-control" title="Programada hasta" @bind="_filtro.Hasta" @bind:after="() => IrAAsync(1)" /></div>
+    @if (!Sesion.EsContratista)
+    {
+        <div class="col-md-4 d-flex align-items-center gap-3">
+            <div class="form-check">
+                <input class="form-check-input" type="checkbox" id="mias" @bind="_filtro.AsignadasAMi" @bind:after="() => IrAAsync(1)" />
+                <label class="form-check-label" for="mias">Asignadas a mí</label>
+            </div>
+            <div class="form-check">
+                <input class="form-check-input" type="checkbox" id="nv" @bind="_filtro.IncluirNoVigentes" @bind:after="() => IrAAsync(1)" />
+                <label class="form-check-label" for="nv">Incluir anuladas y sustituidas</label>
+            </div>
+        </div>
     }
 </div>
 
-<Alertas Error="@Error" />
-
-<div class="btn-group mb-3" role="group">
-    @foreach (var (clave, texto) in _vistas)
-    {
-        <button class="btn btn-sm @(_vista == clave ? "btn-secondary" : "btn-outline-secondary")" @onclick="() => _vista = clave">
-            @texto <span class="badge text-bg-light ms-1">@Contar(clave)</span>
-        </button>
-    }
-</div>
-@if (!_esContratista)
-{
-    <div class="row g-2 mb-3">
-        <div class="col-md-3">
-            <select class="form-select form-select-sm" @bind="_fTipo">
-                <option value="">Todos los tipos</option>
-                @foreach (var t in L.Catalogo(Catalogos.TiposTarea))
-                {
-                    <option value="@t.Id">@t.Nombre</option>
-                }
-            </select>
-        </div>
-        <div class="col-md-3">
-            <select class="form-select form-select-sm" @bind="_fEjecutor">
-                <option value="@Guid.Empty">Cualquier ejecutor</option>
-                @foreach (var u in L.Usuarios.Values.Where(u => u.Roles.Any(r => r is Rol.OperarioCampo or Rol.Contratista)).OrderBy(u => u.NombreCompleto))
-                {
-                    <option value="@u.IdUsuario">@u.NombreCompleto</option>
-                }
-            </select>
-        </div>
-    </div>
-}
+<Alertas Error="@Error" Exito="@Exito" />
 
 @if (Cargando)
 {
@@ -54,72 +80,67 @@
 }
 else
 {
-    <div class="card">
-        <table class="table table-hover mb-0 align-middle">
-            <thead>
-                <tr>
-                    <th>Tipo</th><th>Potrero</th><th>Campaña</th><th>Programada</th><th>Realizada</th>
-                    @if (!_esContratista)
-                    {
-                        <th>Ejecutor</th><th class="num">Costo</th>
-                    }
-                    <th>Estado</th>
-                </tr>
-            </thead>
-            <tbody>
-                @foreach (var t in Filtradas)
-                {
-                    <tr class="fila-clic" @onclick='() => Nav.NavigateTo($"tareas/{t.IdTarea}")'>
-                        <td>@L.TipoTarea(t.IdTipoTarea)</td>
-                        <td>@L.Potrero(t.IdPotrero) <span class="small text-muted">@L.EstablecimientoDePotrero(t.IdPotrero)</span></td>
-                        <td>@L.Campana(t.IdCampana)</td>
-                        <td>@Fecha(t.FechaProgramada)</td>
-                        <td>@Fecha(t.FechaHoraRealizacion)</td>
-                        @if (!_esContratista)
-                        {
-                            <td>@L.Usuario(t.IdUsuarioEjecutor)@(t.EsContratista ? " (contr.)" : "")</td>
-                            <td class="num">@(t.EstadoTarea == EstadoTarea.Realizada ? Dinero(t.CostoTotalCalculado) : "—")</td>
-                        }
-                        <td><Badge Valor="t.EstadoTarea" /></td>
-                    </tr>
-                }
-                @if (!Filtradas.Any())
-                {
-                    <tr><td colspan="8" class="text-muted">No hay tareas.</td></tr>
-                }
-            </tbody>
-        </table>
-    </div>
+    <TablaTareas Titulo="@($"{_pagina.TotalItems} tarea(s)")" Tareas="_pagina.Items" />
+    <Paginador Pagina="_pagina.Pagina" TotalPaginas="_pagina.TotalPaginas" TotalItems="_pagina.TotalItems" IrA="IrAAsync" />
 }
 
 @code {
-    private List<Tarea> _tareas = [];
-    private bool _esContratista;
-    private string _vista = "pendientes";
-    private string _fTipo = "";
-    private Guid _fEjecutor;
+    [SupplyParameterFromQuery(Name = "estado")] public string? EstadoInicial { get; set; }
 
-    private readonly (string, string)[] _vistas = [("pendientes", "Pendientes"), ("realizadas", "Realizadas"), ("todas", "Todas")];
-
-    private bool EnVista(Tarea t, string vista) => vista switch
-    {
-        "pendientes" => t.EstadoTarea is EstadoTarea.Pendiente or EstadoTarea.EnEjecucion,
-        "realizadas" => t.EstadoTarea == EstadoTarea.Realizada,
-        _ => true
-    };
-
-    private int Contar(string vista) => _tareas.Count(t => EnVista(t, vista));
-
-    private IEnumerable<Tarea> Filtradas => _tareas
-        .Where(t => EnVista(t, _vista))
-        .Where(t => _fTipo == "" || t.IdTipoTarea == _fTipo)
-        .Where(t => _fEjecutor == Guid.Empty || t.IdUsuarioEjecutor == _fEjecutor)
-        .OrderBy(t => t.EstadoTarea == EstadoTarea.Realizada)
-        .ThenByDescending(t => t.FechaHoraRealizacion ?? (t.FechaProgramada is { } f ? new DateTimeOffset(f.ToDateTime(TimeOnly.MinValue)) : DateTimeOffset.MinValue));
+    private readonly FiltroTareas _filtro = new() { Tamano = 50 };
+    private string _contratista = "";
+    private PaginaResultado<TareaResponse> _pagina = PaginaResultado<TareaResponse>.Vacia();
+    private List<UsuarioResponse> _usuarios = [];
+    private bool _inicializado;
 
     protected override async Task CargarAsync()
     {
-        _esContratista = Sesion.Usuario!.Roles is [Rol.Contratista];
-        _tareas = await Api.ListarAsync<Tarea>(("Estado", EstadoRegistro.Activo));
+        if (!_inicializado)
+        {
+            _inicializado = true;
+            _filtro.EstadoTarea = EstadoInicial ?? (Sesion.EsContratista ? EstadosTarea.Pendiente : null);
+            _filtro.AsignadasAMi = Sesion.EsContratista;
+            await L.TodoAsync();
+            if (Puede(Rol.SuperAdmin, Rol.AdminEmpresa, Rol.Ingeniero))
+                _usuarios = (await Api.TodosLosUsuariosAsync(new FiltroUsuarios { Estado = EstadosRegistro.Activo }))
+                    .Where(u => Roles.Ejecutores.Contains(u.Rol)).OrderBy(u => u.NombreCompleto).ToList();
+        }
+        _filtro.EsContratista = _contratista switch { "si" => true, "no" => false, _ => null };
+        _pagina = await Api.TareasAsync(_filtro);
     }
+
+    private async Task IrAAsync(int p)
+    {
+        _filtro.Pagina = p;
+        await RecargarAsync();
+    }
+
+    private Task ExportarAsync() => GuardarAsync(async () =>
+    {
+        var f = new FiltroTareas
+        {
+            IdEstablecimiento = _filtro.IdEstablecimiento, IdTipoTarea = _filtro.IdTipoTarea, EstadoTarea = _filtro.EstadoTarea,
+            IdUsuarioEjecutor = _filtro.IdUsuarioEjecutor, EsContratista = _filtro.EsContratista, Desde = _filtro.Desde, Hasta = _filtro.Hasta,
+            AsignadasAMi = _filtro.AsignadasAMi, IncluirNoVigentes = _filtro.IncluirNoVigentes
+        };
+        var todas = await Api.TodasLasTareasAsync(f);
+        await Exportar.CsvAsync("tareas", todas,
+            new Columna<TareaResponse>("Tipo", t => t.TipoTarea),
+            new("Establecimiento", t => t.NombreEstablecimiento),
+            new("Potrero", t => t.NombrePotrero),
+            new("Campaña", t => t.NombreCampana),
+            new("Programada", t => t.FechaProgramada),
+            new("Inicio", t => t.FechaHoraInicio),
+            new("Realizada", t => t.FechaHoraRealizacion),
+            new("Ejecutor", t => t.NombreUsuarioEjecutor),
+            new("Contratista", t => t.EsContratista),
+            new("Estado", t => t.EstadoTarea),
+            new("Mano de obra (US$)", t => t.CostoManoObraServicio),
+            new("Insumos (US$)", t => t.CostoInsumos),
+            new("Maquinaria (US$)", t => t.CostoMaquinaria),
+            new("Total (US$)", t => t.CostoTotalCalculado),
+            new("Eventos origen", t => t.CantidadEventosOrigen),
+            new("Creada por", t => t.NombreUsuarioCreador),
+            new("Registro", t => t.EstadoRegistro));
+    }, "Exportación generada.");
 }

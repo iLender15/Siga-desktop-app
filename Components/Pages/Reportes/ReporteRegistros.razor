@@ -1,0 +1,66 @@
+@inherits ReporteBase
+
+<Alertas Error="@Error" Exito="@Exito" />
+@if (Cargando && _r is null)
+{
+    <Spinner />
+}
+else if (_r is { } r)
+{
+    <div class="card mb-3">
+        <div class="card-header">Totales por usuario</div>
+        <div class="table-responsive">
+            <table class="table table-sm mb-0">
+                <thead><tr><th>Usuario</th><th>Rol</th><th class="text-end">Eventos</th><th class="text-end">Biológicos</th><th class="text-end">Climáticos</th></tr></thead>
+                <tbody>
+                    @foreach (var u in r.TotalesPorUsuario.OrderByDescending(u => u.Cantidad))
+                    {
+                        <tr><td>@u.Usuario</td><td>@Roles.TextoRol(u.Rol)</td><td class="text-end fw-semibold">@u.Cantidad</td><td class="text-end">@u.Biologicos</td><td class="text-end">@u.Climaticos</td></tr>
+                    }
+                    @if (r.TotalesPorUsuario.Count == 0) { <tr><td colspan="5" class="text-muted">Sin eventos.</td></tr> }
+                </tbody>
+            </table>
+        </div>
+    </div>
+    <div class="d-flex justify-content-between align-items-center mb-1">
+        <span class="fw-semibold">Eventos registrados</span>
+        <button class="btn btn-sm btn-outline-secondary d-print-none" disabled="@Guardando" @onclick="CsvAsync">Exportar CSV</button>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-sm table-hover">
+            <thead><tr><th>Ocurrencia</th><th>Sincronizado</th><th>Evento</th><th>Ubicación</th><th>Severidad</th><th>Resolución</th><th>Registró</th></tr></thead>
+            <tbody>
+                @foreach (var d in r.Detalle.Items)
+                {
+                    <tr>
+                        <td class="text-nowrap"><a href="eventos/@d.IdEvento">@Fecha(d.FechaHoraOcurrencia)</a></td>
+                        <td class="small text-nowrap">@Fecha(d.FechaHoraSincronizacion)</td>
+                        <td>@d.TipoEvento<div class="small text-muted">@d.SubtipoAgente</div></td>
+                        <td class="small">@d.Establecimiento › @d.Potrero<div class="text-muted">@d.Campana</div></td>
+                        <td><Badge Valor="@d.Severidad" /></td>
+                        <td><Badge Valor="@d.EstadoResolucion" /></td>
+                        <td>@d.UsuarioRegistro<div class="small text-muted">@Roles.TextoRol(d.RolUsuario)</div></td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+    <Paginador Pagina="r.Detalle.Pagina" TotalPaginas="r.Detalle.TotalPaginas" TotalItems="r.Detalle.TotalItems" IrA="IrAAsync" />
+}
+
+@code {
+    private ReporteRegistrosResponse? _r;
+
+    protected override async Task ConsultarAsync() => _r = await Api.ReporteRegistrosAsync(FiltroPagina());
+
+    private Task CsvAsync() => ExportarAsync(async () =>
+    {
+        var filas = await TodoAsync(async f => (await Api.ReporteRegistrosAsync(f)).Detalle);
+        await Exportar.CsvAsync("registro_eventos_usuarios", filas,
+            new Columna<RegistroEventoFila>("Ocurrencia", d => d.FechaHoraOcurrencia), new("Sincronización", d => d.FechaHoraSincronizacion),
+            new("Tipo", d => d.TipoEvento), new("Categoría", d => CategoriasEvento.Texto(d.Categoria)), new("Agente", d => d.SubtipoAgente),
+            new("Severidad", d => Severidades.Texto(d.Severidad)), new("Resolución", d => d.EstadoResolucion), new("Establecimiento", d => d.Establecimiento),
+            new("Potrero", d => d.Potrero), new("Campaña", d => d.Campana), new("Usuario", d => d.UsuarioRegistro), new("Email", d => d.EmailUsuario),
+            new("Rol", d => Roles.TextoRol(d.RolUsuario)));
+    });
+}

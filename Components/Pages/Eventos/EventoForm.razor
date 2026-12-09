@@ -1,0 +1,197 @@
+@page "/eventos/nuevo"
+@page "/eventos/{Id:guid}/sustituir"
+@inherits SigaPage
+
+<PageTitle>@(EsSustitucion ? "Corregir evento" : "Registrar evento") · SIGA</PageTitle>
+
+<RoleGate Permitidos="@(EsSustitucion ? Roles.Gestion : Roles.PersonalEmpresa)">
+    <nav aria-label="breadcrumb"><ol class="breadcrumb">
+        <li class="breadcrumb-item"><a href="eventos">Eventos</a></li>
+        @if (Id is { } id) { <li class="breadcrumb-item"><a href="eventos/@id">Evento @Corto(id)</a></li> }
+        <li class="breadcrumb-item active">@(EsSustitucion ? "Corregir (sustitución)" : "Registrar")</li>
+    </ol></nav>
+    <h1 class="h3">@(EsSustitucion ? "Corregir evento" : "Registrar evento de campo")</h1>
+    @if (EsSustitucion)
+    {
+        <div class="alert alert-info small">
+            Los registros de campo no se editan: la corrección crea una <strong>nueva versión</strong> que reemplaza a la anterior.
+            La versión original queda en estado <em>Sustituido</em> y conserva su historia y auditoría (HU-08). Las tareas, evaluaciones y fotografías se trasladan a la nueva versión.
+        </div>
+    }
+
+    @if (Cargando)
+    {
+        <Spinner />
+    }
+    else
+    {
+        <div class="row g-4">
+            <div class="col-lg-5">
+                <div class="mb-3">
+                    <label class="form-label">Campaña (establecimiento › potrero) *</label>
+                    <select class="form-select" value="@_d.IdCampana" @onchange="CambiarCampanaAsync">
+                        <option value="@Guid.Empty">Seleccione…</option>
+                        @foreach (var grupo in _campanas.GroupBy(c => c.NombreEstablecimiento))
+                        {
+                            <optgroup label="@grupo.Key">
+                                @foreach (var c in grupo)
+                                {
+                                    <option value="@c.IdCampana">@c.NombrePotrero · @c.NombreCampana (@c.NombreCultivo)@(c.EstadoCampana != EstadosCampana.EnCurso ? $" — {c.EstadoCampana}" : "")</option>
+                                }
+                            </optgroup>
+                        }
+                    </select>
+                </div>
+                <div class="row g-2 mb-3">
+                    <div class="col-md-7">
+                        <label class="form-label">Tipo de evento *</label>
+                        <select class="form-select" @bind="_d.IdTipoEvento">
+                            <option value="@Guid.Empty">Seleccione…</option>
+                            @foreach (var cat in CategoriasEvento.Todas)
+                            {
+                                <optgroup label="@CategoriasEvento.Texto(cat)">
+                                    @foreach (var t in L.TiposEvento.Where(t => t.Categoria == cat && (t.Estado == EstadosRegistro.Activo || t.Id == _d.IdTipoEvento)))
+                                    {
+                                        <option value="@t.Id">@t.Nombre</option>
+                                    }
+                                </optgroup>
+                            }
+                        </select>
+                    </div>
+                    <div class="col-md-5">
+                        <label class="form-label">Severidad *</label>
+                        <select class="form-select" @bind="_d.Severidad">
+                            @foreach (var s in Severidades.Todas) { <option value="@s">@Severidades.Texto(s)</option> }
+                        </select>
+                    </div>
+                </div>
+                <div class="mb-3">
+                    <label class="form-label">Agente o subtipo</label>
+                    <input class="form-control" @bind="_d.SubtipoAgente" maxlength="255" placeholder="Especie de plaga, maleza o enfermedad; detalle climático" />
+                </div>
+                <div class="mb-3">
+                    <label class="form-label">Fecha y hora de ocurrencia *</label>
+                    <InputFechaHora @bind-Value="_d.FechaHoraOcurrencia" HastaAhora />
+                </div>
+                <div class="row g-2 mb-3">
+                    <div class="col-5">
+                        <label class="form-label">Latitud *</label>
+                        <input type="number" step="0.000001" class="form-control" @bind="_lat" />
+                    </div>
+                    <div class="col-5">
+                        <label class="form-label">Longitud *</label>
+                        <input type="number" step="0.000001" class="form-control" @bind="_lng" />
+                    </div>
+                    <div class="col-2 d-flex align-items-end">
+                        <button type="button" class="btn btn-outline-secondary w-100" title="Usar mi ubicación actual" @onclick="UbicacionActualAsync">📍</button>
+                    </div>
+                </div>
+                <div class="mb-3">
+                    <label class="form-label">Descripción / observaciones</label>
+                    <textarea class="form-control" rows="4" maxlength="4000" @bind="_d.Descripcion"></textarea>
+                </div>
+                <Alertas Error="@Error" Exito="@Exito" />
+                <div class="d-flex gap-2">
+                    <button class="btn btn-primary" disabled="@(Guardando || !Completo)" @onclick="GuardarAsync">@(EsSustitucion ? "Guardar nueva versión" : "Registrar evento")</button>
+                    <a class="btn btn-secondary" href="@(Id is { } i ? $"eventos/{i}" : "eventos")">Cancelar</a>
+                </div>
+                @if (!EsSustitucion)
+                {
+                    <div class="form-text mt-2">Luego de registrarlo podrá adjuntar fotografías y crear tareas de tratamiento.</div>
+                }
+            </div>
+            <div class="col-lg-7">
+                <label class="form-label">Ubicación del evento <span class="text-muted small">(debe estar dentro del potrero)</span></label>
+                <Mapa Modo="Mapa.ModoMapa.Punto" Punto="CoordenadaDto.De(_lat, _lng)" PuntoChanged="p => { _lat = p.Latitud; _lng = p.Longitud; }" Capas="_capas" Alto="520px" />
+            </div>
+        </div>
+    }
+</RoleGate>
+
+@code {
+    [Parameter] public Guid? Id { get; set; }
+    [SupplyParameterFromQuery(Name = "campana")] public Guid? CampanaInicial { get; set; }
+
+    private bool EsSustitucion => Id is not null;
+    private DatosEventoModelo _d = new();
+    private double? _lat, _lng;
+    private List<CampanaResponse> _campanas = [];
+    private List<CapaMapa?> _capas = [];
+    /// <summary>UUID generado una sola vez: si el envío se reintenta, la API responde idempotente (RN-10).</summary>
+    private readonly Guid _idNuevo = Guid.CreateVersion7();
+
+    private bool Completo => _d.IdCampana != Guid.Empty && _d.IdTipoEvento != Guid.Empty && _d.FechaHoraOcurrencia is not null && _lat is not null && _lng is not null;
+
+    protected override async Task CargarAsync()
+    {
+        await L.CatalogosAsync();
+        var abiertas = await Task.WhenAll(
+            Api.TodasLasCampanasAsync(new FiltroCampanas { EstadoCampana = EstadosCampana.EnCurso }),
+            Api.TodasLasCampanasAsync(new FiltroCampanas { EstadoCampana = EstadosCampana.Planificada }));
+        _campanas = abiertas.SelectMany(x => x).ToList();
+
+        if (Id is { } id)
+        {
+            var ev = (await Api.EventoAsync(id)).Evento;
+            _d = new DatosEventoModelo
+            {
+                IdCampana = ev.IdCampana, IdPotrero = ev.IdPotrero, IdTipoEvento = ev.IdTipoEvento, SubtipoAgente = ev.SubtipoAgente,
+                Severidad = ev.Severidad, FechaHoraOcurrencia = ev.FechaHoraOcurrencia, Descripcion = ev.Descripcion
+            };
+            _lat = ev.Ubicacion?.Latitud;
+            _lng = ev.Ubicacion?.Longitud;
+            // La campaña original puede estar finalizada: se agrega para poder corregir sin cambiarla.
+            if (_campanas.All(c => c.IdCampana != ev.IdCampana)) _campanas.Add(await Api.CampanaAsync(ev.IdCampana));
+            await MostrarPotreroAsync(false);
+        }
+        else if (CampanaInicial is { } idc)
+        {
+            if (_campanas.All(c => c.IdCampana != idc)) _campanas.Add(await Api.CampanaAsync(idc));
+            await SeleccionarCampanaAsync(idc);
+        }
+        _campanas = _campanas.OrderBy(c => c.NombreEstablecimiento).ThenBy(c => c.NombrePotrero).ToList();
+    }
+
+    private async Task CambiarCampanaAsync(ChangeEventArgs e) =>
+        await EjecutarAsync(() => SeleccionarCampanaAsync(Guid.TryParse(e.Value?.ToString(), out var g) ? g : Guid.Empty));
+
+    private async Task SeleccionarCampanaAsync(Guid idCampana)
+    {
+        _d.IdCampana = idCampana;
+        var c = _campanas.FirstOrDefault(x => x.IdCampana == idCampana);
+        _d.IdPotrero = c?.IdPotrero ?? Guid.Empty;
+        await MostrarPotreroAsync(true);
+    }
+
+    private async Task MostrarPotreroAsync(bool centrar)
+    {
+        if (_d.IdPotrero == Guid.Empty) { _capas = []; return; }
+        var p = await Api.PotreroAsync(_d.IdPotrero);
+        _capas = [CapaMapa.DePoligono(p.PoligonoLimites, "#2e7d32", p.NombreCodigo, Ha(p.SuperficieHa))];
+        if (centrar && Geo.Centro(p.PoligonoLimites) is { } centro)
+        {
+            _lat = Math.Round(centro.Latitud!.Value, 6);
+            _lng = Math.Round(centro.Longitud!.Value, 6);
+        }
+    }
+
+    private async Task UbicacionActualAsync()
+    {
+        var p = await JS.InvokeAsync<double[]?>("siga.ubicacionActual");
+        if (p is { Length: 2 }) { _lat = Math.Round(p[0], 6); _lng = Math.Round(p[1], 6); }
+        else Error = "No se pudo obtener la ubicación del navegador.";
+    }
+
+    private async Task GuardarAsync()
+    {
+        _d.Ubicacion = CoordenadaDto.De(_lat, _lng);
+        _d.SubtipoAgente = string.IsNullOrWhiteSpace(_d.SubtipoAgente) ? null : _d.SubtipoAgente.Trim();
+        _d.Descripcion = string.IsNullOrWhiteSpace(_d.Descripcion) ? null : _d.Descripcion.Trim();
+        EventoResponse? r = null;
+        var ok = await GuardarAsync(async () =>
+        {
+            r = Id is { } id ? await Api.SustituirEventoAsync(id, _idNuevo, _d) : await Api.CrearEventoAsync(_idNuevo, _d);
+        }, EsSustitucion ? "Nueva versión del evento registrada." : "Evento registrado.");
+        if (ok && r is not null) Nav.NavigateTo($"eventos/{r.IdEvento}");
+    }
+}

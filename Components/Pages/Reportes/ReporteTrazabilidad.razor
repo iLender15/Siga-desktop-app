@@ -1,0 +1,77 @@
+@inherits ReporteBase
+
+<Alertas Error="@Error" Exito="@Exito" />
+@if (Cargando && _r is null)
+{
+    <Spinner />
+}
+else if (_r is { } r)
+{
+    <div class="d-flex justify-content-end mb-2 d-print-none">
+        <button class="btn btn-sm btn-outline-secondary" disabled="@Guardando" @onclick="CsvAsync">Exportar CSV</button>
+    </div>
+    @foreach (var e in r.Items)
+    {
+        <div class="card mb-2">
+            <div class="card-header d-flex flex-wrap justify-content-between gap-2">
+                <span>
+                    <a class="fw-semibold" href="eventos/@e.IdEvento">@e.TipoEvento</a> @e.SubtipoAgente
+                    <Badge Valor="@e.Severidad" /> <Badge Valor="@e.EstadoResolucion" />
+                </span>
+                <span class="small text-muted">@Fecha(e.FechaHoraOcurrencia) · @e.Establecimiento › @e.Potrero · @e.Campana</span>
+            </div>
+            @if (e.Tareas.Count == 0)
+            {
+                <div class="card-body small text-muted py-2">Sin tareas de respuesta.</div>
+            }
+            else
+            {
+                <table class="table table-sm mb-0 small">
+                    <thead><tr><th>Tarea</th><th>Realizada</th><th>Ejecutor</th><th>Insumos</th><th>Maquinaria</th><th class="text-end">Costo</th><th>¿Solucionó?</th><th>Tiempo</th></tr></thead>
+                    <tbody>
+                        @foreach (var t in e.Tareas)
+                        {
+                            <tr>
+                                <td><a href="tareas/@t.IdTarea">@t.TipoTarea</a> <Badge Valor="@t.EstadoTarea" /></td>
+                                <td>@(t.FechaHoraRealizacion is null ? $"Prog. {t.FechaProgramada:dd/MM/yyyy}" : Fecha(t.FechaHoraRealizacion))</td>
+                                <td>@t.Ejecutor @if (t.EsContratista) { <span class="badge text-bg-light border">Contr.</span> }</td>
+                                <td>@foreach (var i in t.Insumos) { <div>@i.Insumo: @Num(i.Cantidad) @i.UnidadMedida (@Num(i.DosisPorHa, 3)/ha)</div> }</td>
+                                <td>@foreach (var m in t.Maquinarias) { <div>@m.Maquinaria: @Num(m.HorasHectareas)</div> }</td>
+                                <td class="text-end">@Dinero(t.CostoTotal)</td>
+                                <td>@if (t.SolucionoProblema is { } s) { <Badge Valor="@s" /> } else { <span class="text-muted">—</span> }</td>
+                                <td>@Horas(t.TiempoTranscurridoHoras)</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
+        </div>
+    }
+    @if (r.Items.Count == 0) { <p class="text-muted">Sin eventos para los filtros indicados.</p> }
+    <Paginador Pagina="r.Pagina" TotalPaginas="r.TotalPaginas" TotalItems="r.TotalItems" IrA="IrAAsync" />
+}
+
+@code {
+    private PaginaResultado<TrazabilidadEventoFila>? _r;
+
+    private sealed record FilaTraz(TrazabilidadEventoFila E, TareaRespuestaFila? T);
+
+    protected override async Task ConsultarAsync() => _r = await Api.ReporteTrazabilidadAsync(FiltroPagina(20));
+
+    private Task CsvAsync() => ExportarAsync(async () =>
+    {
+        var eventos = await TodoAsync(Api.ReporteTrazabilidadAsync);
+        var filas = eventos.SelectMany(e => e.Tareas.Count == 0
+            ? [new FilaTraz(e, null)]
+            : e.Tareas.Select(t => new FilaTraz(e, t))).ToList();
+        await Exportar.CsvAsync("trazabilidad_eventos", filas,
+            new Columna<FilaTraz>("Ocurrencia", x => x.E.FechaHoraOcurrencia),
+            new("Establecimiento", x => x.E.Establecimiento), new("Potrero", x => x.E.Potrero), new("Campaña", x => x.E.Campana),
+            new("Tipo de evento", x => x.E.TipoEvento), new("Agente", x => x.E.SubtipoAgente), new("Severidad", x => Severidades.Texto(x.E.Severidad)),
+            new("Resolución", x => x.E.EstadoResolucion), new("Tarea", x => x.T?.TipoTarea), new("Estado tarea", x => x.T?.EstadoTarea),
+            new("Realizada", x => x.T?.FechaHoraRealizacion), new("Ejecutor", x => x.T?.Ejecutor), new("Contratista", x => x.T?.EsContratista),
+            new("Insumos", x => x.T is null ? null : string.Join(" | ", x.T.Insumos.Select(i => $"{i.Insumo} {i.Cantidad} {i.UnidadMedida} ({i.DosisPorHa}/ha)"))),
+            new("Maquinaria", x => x.T is null ? null : string.Join(" | ", x.T.Maquinarias.Select(m => $"{m.Maquinaria} {m.HorasHectareas}"))),
+            new("Costo (US$)", x => x.T?.CostoTotal), new("¿Solucionó?", x => x.T?.SolucionoProblema), new("Horas hasta comprobación", x => x.T?.TiempoTranscurridoHoras));
+    });
+}

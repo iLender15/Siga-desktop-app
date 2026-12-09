@@ -3,182 +3,227 @@
 
 <PageTitle>@(_c?.NombreCampana ?? "Campaña") · SIGA</PageTitle>
 
+@if (_c is { } cb)
+{
+    <nav aria-label="breadcrumb"><ol class="breadcrumb">
+        <li class="breadcrumb-item"><a href="establecimientos/@cb.IdEstablecimiento">@cb.NombreEstablecimiento</a></li>
+        <li class="breadcrumb-item"><a href="potreros/@cb.IdPotrero">@cb.NombrePotrero</a></li>
+        <li class="breadcrumb-item active">@cb.NombreCampana</li>
+    </ol></nav>
+}
+
 <Alertas Error="@Error" Exito="@Exito" />
 
 @if (Cargando)
 {
     <Spinner />
 }
-else if (_c is not null)
+else if (_c is { } c)
 {
-    <div class="migas">
-        <a href="campanas">Campañas</a> /
-        <a href="establecimientos/@L.Potreros.GetValueOrDefault(_c.IdPotrero)?.IdEstablecimiento">@L.EstablecimientoDePotrero(_c.IdPotrero)</a> /
-        <a href="potreros/@_c.IdPotrero">@L.Potrero(_c.IdPotrero)</a> /
-    </div>
-    <div class="encabezado">
+    var vigente = c.EstadoRegistro == EstadosRegistro.Activo;
+    var abierta = vigente && c.EstadoCampana is EstadosCampana.Planificada or EstadosCampana.EnCurso;
+
+    <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
         <div>
-            <h1 class="mb-0">@_c.NombreCampana <Badge Valor="_c.EstadoCampana" /></h1>
-            <div class="text-muted">@L.Cultivo(_c.IdCultivo) · @Fecha(_c.FechaInicio) → @(_c.FechaFin is null ? "en curso" : Fecha(_c.FechaFin))</div>
+            <h1 class="h3 mb-1">@c.NombreCampana <Badge Valor="@c.EstadoCampana" /> @if (!vigente) { <Badge Valor="@c.EstadoRegistro" /> }</h1>
+            <div class="text-muted">@c.NombreCultivo · @Fecha(c.FechaInicioPreparacion) – @(c.FechaFinCierre is { } f ? Fecha(f) + (c.EstadoCampana == EstadosCampana.Finalizada ? "" : " (estimado)") : "sin fecha de fin")</div>
         </div>
-        <div class="d-flex gap-2 no-print">
-            @if (PuedeGestionarAgronomia)
+        <div class="d-flex flex-wrap gap-2 d-print-none">
+            @if (abierta && Puede(Roles.PersonalEmpresa))
             {
-                @if (_c.EstadoCampana == EstadoCampana.Planificada)
-                {
-                    <button class="btn btn-success" @onclick="() => Cambiar(EstadoCampana.EnCurso)" disabled="@Guardando">Iniciar campaña</button>
-                }
-                @if (_c.EstadoCampana == EstadoCampana.EnCurso)
-                {
-                    <a class="btn btn-primary" href="tareas/nueva?campana=@_c.IdCampana">+ Tarea</a>
-                    <button class="btn btn-outline-success" @onclick="() => Cambiar(EstadoCampana.Finalizada)" disabled="@Guardando">Finalizar</button>
-                }
-                @if (_c.EstadoCampana is EstadoCampana.Planificada or EstadoCampana.EnCurso)
-                {
-                    <button class="btn btn-outline-secondary" @onclick="Editar">Editar</button>
-                    <button class="btn btn-outline-danger" @onclick="() => Cambiar(EstadoCampana.Cancelada)" disabled="@Guardando">Cancelar campaña</button>
-                }
+                <a class="btn btn-primary" href="eventos/nuevo?campana=@c.IdCampana">Registrar evento</a>
+                <a class="btn btn-outline-primary" href="tareas/nueva?campana=@c.IdCampana">Nueva tarea</a>
             }
-            <button class="btn btn-outline-secondary" onclick="window.print()">Imprimir</button>
+            @if (Puede(Roles.Reportes))
+            {
+                <a class="btn btn-outline-secondary" href="campanas/@c.IdCampana/costos">Costos</a>
+            }
+            @if (vigente && Puede(Roles.Gestion))
+            {
+                <div class="btn-group">
+                    <button class="btn btn-outline-secondary dropdown-toggle" @onclick="() => _menu = !_menu">Acciones</button>
+                    @if (_menu)
+                    {
+                        <ul class="dropdown-menu dropdown-menu-end show" style="right:0">
+                            <li><a class="dropdown-item" href="campanas/@c.IdCampana/editar">Editar datos</a></li>
+                            @if (c.EstadoCampana == EstadosCampana.Planificada)
+                            {
+                                <li><button class="dropdown-item" @onclick="IniciarAsync">Iniciar campaña</button></li>
+                            }
+                            @if (c.EstadoCampana == EstadosCampana.EnCurso)
+                            {
+                                <li><button class="dropdown-item" @onclick="() => { _menu = false; _finalizar = true; _fechaCierre = Hora.Hoy; }">Finalizar campaña…</button></li>
+                            }
+                            @if (abierta)
+                            {
+                                <li><button class="dropdown-item text-danger" @onclick="() => { _menu = false; _confirmar = Confirmacion.Cancelar; }">Cancelar campaña…</button></li>
+                            }
+                            <li><hr class="dropdown-divider" /></li>
+                            <li><button class="dropdown-item text-danger" @onclick="() => { _menu = false; _confirmar = Confirmacion.Baja; }">Dar de baja (anular registro)…</button></li>
+                        </ul>
+                    }
+                </div>
+            }
         </div>
     </div>
 
-    <div class="row g-3 mb-4">
-        <div class="col-sm-6 col-xl-3"><Kpi Titulo="Eventos" Valor="@_eventos.Count.ToString()" Subtitulo="@($"{_eventos.Count(e => e.EstadoResolucion is not EstadoResolucion.Resuelto)} sin resolver")" /></div>
-        <div class="col-sm-6 col-xl-3"><Kpi Titulo="Tareas" Valor="@_tareas.Count.ToString()" Subtitulo="@($"{_tareas.Count(t => t.EstadoTarea == EstadoTarea.Realizada)} realizadas")" /></div>
-        <div class="col-sm-6 col-xl-3"><Kpi Titulo="Costo acumulado" Valor="@Dinero(_costos?.Total ?? 0)" /></div>
-        <div class="col-sm-6 col-xl-3"><Kpi Titulo="Costo por hectárea" Valor="@Dinero(_costos is { SuperficieHa: > 0 } ? _costos.Total / (decimal)_costos.SuperficieHa : 0)" Subtitulo="@($"{_costos?.SuperficieHa:N0} ha")" /></div>
+    <div class="row g-3 mb-3">
+        <div class="col-sm-6 col-lg-3"><Kpi Titulo="Eventos" Valor="@c.CantidadEventos.ToString()" Subtitulo="@($"{_eventos.Count(e => e.EstadoResolucion is EstadosResolucion.Pendiente or EstadosResolucion.EnTratamiento)} sin resolver")" /></div>
+        <div class="col-sm-6 col-lg-3"><Kpi Titulo="Tareas" Valor="@($"{c.TareasRealizadas} / {c.CantidadTareas}")" Subtitulo="realizadas / totales" /></div>
+        <div class="col-sm-6 col-lg-3"><Kpi Titulo="Costo acumulado" Valor="@Dinero(c.CostoAcumulado)" /></div>
+        <div class="col-sm-6 col-lg-3"><Kpi Titulo="Duración" Valor="@Duracion(c)" /></div>
     </div>
 
-    <ul class="nav nav-tabs mb-3 no-print">
-        @foreach (var t in new[] { "Cronología", "Eventos", "Tareas", "Costos" })
+    <ul class="nav nav-tabs d-print-none">
+        @if (Puede(Roles.Reportes))
         {
-            <li class="nav-item"><button class="nav-link @(_tab == t ? "active" : "")" @onclick="() => _tab = t">@t</button></li>
+            <li class="nav-item"><button class="nav-link @(_tab == 0 ? "active" : "")" @onclick="() => _tab = 0">Cronología</button></li>
         }
+        <li class="nav-item"><button class="nav-link @(_tab == 1 ? "active" : "")" @onclick="() => _tab = 1">Eventos (@_eventos.Count)</button></li>
+        <li class="nav-item"><button class="nav-link @(_tab == 2 ? "active" : "")" @onclick="() => _tab = 2">Tareas (@_tareas.Count)</button></li>
     </ul>
+    <div class="border border-top-0 rounded-bottom p-3 mb-3">
+        @switch (_tab)
+        {
+            case 0:
+                <div class="d-flex justify-content-end gap-2 mb-2 d-print-none">
+                    <button class="btn btn-sm btn-outline-secondary" disabled="@(_cronologia.Count == 0)" @onclick="ExportarCronologiaAsync">Exportar CSV</button>
+                    <button class="btn btn-sm btn-outline-secondary" @onclick="ImprimirAsync">Imprimir / PDF</button>
+                </div>
+                <LineaTiempo IdCampana="c.IdCampana" Cargado="items => _cronologia = items" />
+                break;
+            case 1:
+                <div class="row g-3">
+                    <div class="col-lg-7">
+                        <table class="table table-sm table-hover">
+                            <thead><tr><th>Fecha</th><th>Tipo / agente</th><th>Severidad</th><th>Resolución</th><th>Registró</th></tr></thead>
+                            <tbody>
+                                @foreach (var e in _eventos)
+                                {
+                                    <tr>
+                                        <td class="text-nowrap"><a href="eventos/@e.IdEvento">@Fecha(e.FechaHoraOcurrencia)</a></td>
+                                        <td>@e.TipoEvento<div class="small text-muted">@e.SubtipoAgente</div></td>
+                                        <td><Badge Valor="@e.Severidad" /></td>
+                                        <td><Badge Valor="@e.EstadoResolucion" /></td>
+                                        <td class="small">@e.NombreUsuarioRegistro</td>
+                                    </tr>
+                                }
+                                @if (_eventos.Count == 0) { <tr><td colspan="5" class="text-muted">Sin eventos.</td></tr> }
+                            </tbody>
+                        </table>
+                    </div>
+                    <div class="col-lg-5"><Mapa Capas="_capas" Alto="380px" /></div>
+                </div>
+                break;
+            case 2:
+                <TablaTareas Titulo="Tareas de la campaña" Tareas="_tareas" />
+                break;
+        }
+    </div>
 
-    @switch (_tab)
-    {
-        case "Cronología":
-            <ul class="cronologia">
-                @foreach (var i in _cronologia)
-                {
-                    <li class="t-@i.Tipo">
-                        <div class="small text-muted">@Fecha(i.Fecha) · @i.Tipo.Texto() @(i.IdUsuario is null ? "" : "· " + L.Usuario(i.IdUsuario))</div>
-                        <div>
-                            @if (i.Tipo == TipoItemCronologia.Evento)
-                            {
-                                <a href="eventos/@i.IdReferencia">@i.Titulo</a>
-                            }
-                            else if (i.Tipo is TipoItemCronologia.Tarea or TipoItemCronologia.Evaluacion)
-                            {
-                                <a href="tareas/@i.IdReferencia">@i.Titulo</a>
-                            }
-                            else
-                            {
-                                @i.Titulo
-                            }
-                        </div>
-                        @if (!string.IsNullOrEmpty(i.Detalle))
-                        {
-                            <div class="small">@i.Detalle</div>
-                        }
-                    </li>
-                }
-            </ul>
-            break;
+    <HistorialAuditoria Entidad="campana" IdRegistro="c.IdCampana" />
 
-        case "Eventos":
-            <div class="card">
-                <table class="table table-hover mb-0 align-middle">
-                    <thead><tr><th>Fecha</th><th>Tipo</th><th>Agente</th><th>Severidad</th><th>Registró</th><th>Resolución</th></tr></thead>
-                    <tbody>
-                        @foreach (var e in _eventos.OrderByDescending(e => e.FechaHoraOcurrencia))
-                        {
-                            <tr class="fila-clic" @onclick='() => Nav.NavigateTo($"eventos/{e.IdEvento}")'>
-                                <td>@Fecha(e.FechaHoraOcurrencia)</td>
-                                <td>@L.TipoEvento(e.IdTipoEvento)</td>
-                                <td>@e.SubtipoAgente</td>
-                                <td><Badge Valor="e.Severidad" /></td>
-                                <td>@L.Usuario(e.IdUsuarioRegistro)</td>
-                                <td><Badge Valor="e.EstadoResolucion" /></td>
-                            </tr>
-                        }
-                    </tbody>
-                </table>
-            </div>
-            <div class="small text-muted mt-2">Los eventos se registran desde la aplicación móvil.</div>
-            break;
+    <Modal Visible="_finalizar" VisibleChanged="(bool v) => _finalizar = v" Titulo="Finalizar campaña">
+        <ChildContent>
+            <p>Indique la fecha real de cierre de la campaña. El potrero quedará disponible para una nueva campaña.</p>
+            <label class="form-label">Fecha de cierre</label>
+            <input type="date" class="form-control" @bind="_fechaCierre" max="@Hora.Hoy.ToString("yyyy-MM-dd")" />
+        </ChildContent>
+        <Pie>
+            <button class="btn btn-secondary" @onclick="() => _finalizar = false">Volver</button>
+            <button class="btn btn-primary" disabled="@Guardando" @onclick="FinalizarAsync">Finalizar</button>
+        </Pie>
+    </Modal>
 
-        case "Tareas":
-            <div class="card">
-                <table class="table table-hover mb-0 align-middle">
-                    <thead><tr><th>Tipo</th><th>Programada</th><th>Realizada</th><th>Ejecutor</th><th class="num">Costo</th><th>Estado</th></tr></thead>
-                    <tbody>
-                        @foreach (var t in _tareas.OrderBy(t => t.FechaHoraRealizacion ?? DateTimeOffset.MaxValue))
-                        {
-                            <tr class="fila-clic" @onclick='() => Nav.NavigateTo($"tareas/{t.IdTarea}")'>
-                                <td>@L.TipoTarea(t.IdTipoTarea)</td>
-                                <td>@Fecha(t.FechaProgramada)</td>
-                                <td>@Fecha(t.FechaHoraRealizacion)</td>
-                                <td>@L.Usuario(t.IdUsuarioEjecutor)@(t.EsContratista ? " (contr.)" : "")</td>
-                                <td class="num">@Dinero(t.CostoTotalCalculado)</td>
-                                <td><Badge Valor="t.EstadoTarea" /></td>
-                            </tr>
-                        }
-                    </tbody>
-                </table>
-            </div>
-            break;
-
-        case "Costos":
-            <CostosCampana Reporte="_costos" />
-            break;
-    }
-
-    <CampanaForm @bind-Visible="_editar" Modelo="_form" PotreroFijo="true" Guardado="_ => RecargarAsync()" />
+    <Modal Visible="_confirmar is not null" VisibleChanged="(bool _) => _confirmar = null" Titulo="@(_confirmar == Confirmacion.Baja ? "Dar de baja campaña" : "Cancelar campaña")">
+        <ChildContent>
+            @if (_confirmar == Confirmacion.Baja)
+            {
+                <p>La campaña se anula (baja lógica) y deja de contarse en reportes. Sólo es posible si no tiene eventos ni tareas activos. ¿Continuar?</p>
+            }
+            else
+            {
+                <p>La campaña pasará a estado <strong>Cancelada</strong> y no admitirá nuevos eventos ni tareas. Su historia se conserva. ¿Continuar?</p>
+            }
+        </ChildContent>
+        <Pie>
+            <button class="btn btn-secondary" @onclick="() => _confirmar = null">Volver</button>
+            <button class="btn btn-danger" disabled="@Guardando" @onclick="ConfirmarAsync">Confirmar</button>
+        </Pie>
+    </Modal>
 }
 
 @code {
+    private enum Confirmacion { Cancelar, Baja }
+
     [Parameter] public Guid Id { get; set; }
 
-    private Campana? _c;
-    private List<Evento> _eventos = [];
-    private List<Tarea> _tareas = [];
-    private List<ItemCronologia> _cronologia = [];
-    private CostoCampanaReporte? _costos;
-    private string _tab = "Cronología";
-    private bool _editar;
-    private Campana _form = new();
+    private CampanaResponse? _c;
+    private List<EventoResponse> _eventos = [];
+    private List<TareaResponse> _tareas = [];
+    private List<ItemLineaTiempo> _cronologia = [];
+    private List<CapaMapa?> _capas = [];
+    private int _tab;
+    private bool _menu, _finalizar;
+    private Confirmacion? _confirmar;
+    private DateOnly? _fechaCierre;
 
     protected override async Task CargarAsync()
     {
-        _c = await Api.ObtenerAsync<Campana>(Id);
-        var ev = Api.ListarAsync<Evento>(("IdCampana", Id), ("Estado", EstadoRegistro.Activo));
-        var ta = Api.ListarAsync<Tarea>(("IdCampana", Id), ("Estado", EstadoRegistro.Activo));
-        var cr = Api.ReporteCronologicoAsync(Id);
-        var co = Api.ReporteCostosAsync(Id);
-        await Task.WhenAll(ev, ta, cr, co);
-        (_eventos, _tareas, _cronologia, _costos) = (ev.Result, ta.Result, cr.Result, co.Result);
+        var eventos = Api.TodosLosEventosAsync(new FiltroEventos { IdCampana = Id });
+        var tareas = Api.TodasLasTareasAsync(new FiltroTareas { IdCampana = Id });
+        _c = await Api.CampanaAsync(Id);
+        _eventos = await eventos;
+        _tareas = (await tareas).OrderBy(t => t.EstadoTarea != EstadosTarea.Pendiente).ThenBy(t => t.FechaProgramada).ToList();
+        if (!Puede(Roles.Reportes) && _tab == 0) _tab = 1;
+        var potrero = await Api.PotreroAsync(_c.IdPotrero);
+        _capas = new List<CapaMapa?> { CapaMapa.DePoligono(potrero.PoligonoLimites, "#2e7d32", potrero.NombreCodigo) }
+            .Concat(_eventos.Select(e => CapaMapa.DePunto(e.Ubicacion?.Latitud, e.Ubicacion?.Longitud, CapaMapa.ColorSeveridad(e.Severidad),
+                e.TipoEvento, $"{Fecha(e.FechaHoraOcurrencia)} · {e.EstadoResolucion}", $"eventos/{e.IdEvento}")))
+            .ToList();
     }
 
-    private async Task Cambiar(EstadoCampana nuevo)
+    private static string Duracion(CampanaResponse c)
     {
-        if (await GuardarAsync(() => Api.CambiarEstadoCampanaAsync(Id, new CambioEstadoCampanaRequest(nuevo, DateOnly.FromDateTime(DateTime.Today))),
-                $"Campaña marcada como {nuevo.Texto().ToLower()}."))
+        var fin = c.EstadoCampana == EstadosCampana.Finalizada && c.FechaFinCierre is { } f ? f : Hora.Hoy;
+        var dias = fin.DayNumber - c.FechaInicioPreparacion.DayNumber;
+        return dias < 0 ? "No iniciada" : $"{dias} días";
+    }
+
+    private async Task IniciarAsync()
+    {
+        _menu = false;
+        if (await GuardarAsync(() => Api.IniciarCampanaAsync(Id), "Campaña iniciada.")) await RecargarAsync();
+    }
+
+    private async Task FinalizarAsync()
+    {
+        _finalizar = false;
+        if (await GuardarAsync(() => Api.FinalizarCampanaAsync(Id, _fechaCierre), "Campaña finalizada.")) await RecargarAsync();
+    }
+
+    private async Task ConfirmarAsync()
+    {
+        var accion = _confirmar;
+        _confirmar = null;
+        if (accion == Confirmacion.Cancelar)
         {
-            L.Invalidar();
+            if (await GuardarAsync(() => Api.CancelarCampanaAsync(Id), "Campaña cancelada.")) await RecargarAsync();
+        }
+        else if (await GuardarAsync(() => Api.DesactivarCampanaAsync(Id), "Campaña dada de baja."))
+        {
             await RecargarAsync();
         }
     }
 
-    private void Editar()
-    {
-        _form = new Campana
-        {
-            IdCampana = _c!.IdCampana, IdPotrero = _c.IdPotrero, IdCultivo = _c.IdCultivo, NombreCampana = _c.NombreCampana,
-            FechaInicio = _c.FechaInicio, FechaFin = _c.FechaFin, EstadoCampana = _c.EstadoCampana, Estado = _c.Estado
-        };
-        _editar = true;
-    }
+    private Task ExportarCronologiaAsync() => Exportar.CsvAsync($"cronologia_{_c!.NombreCampana}", _cronologia,
+        new Columna<ItemLineaTiempo>("Fecha", i => i.Fecha),
+        new("Tipo", i => i.Tipo),
+        new("Título", i => i.Titulo),
+        new("Detalle", i => i.Detalle),
+        new("Estado", i => i.Estado),
+        new("Usuario", i => i.NombreUsuario),
+        new("Latitud", i => i.Latitud),
+        new("Longitud", i => i.Longitud),
+        new("Costo (US$)", i => i.Costo));
 }

@@ -3,87 +3,106 @@
 
 <PageTitle>Establecimientos · SIGA</PageTitle>
 
-<div class="encabezado">
-    <div>
-        <h1 class="mb-0">Establecimientos</h1>
-        <div class="text-muted small">RF-06 · Unidades productivas de la empresa</div>
-    </div>
-    @if (PuedeGestionarEstructura)
-    {
-        <button class="btn btn-primary" @onclick="Nuevo" disabled="@(Sesion.IdEmpresaActiva is null)"
-                title="@(Sesion.IdEmpresaActiva is null ? "Seleccione una empresa en la barra superior" : "")">+ Nuevo establecimiento</button>
-    }
-</div>
-
-<Alertas Error="@Error" Exito="@Exito" />
-
-<div class="mapa-pendiente mb-3">
-    Mapa de establecimientos y potreros — integración con Leaflet pendiente
-</div>
-
-@if (Cargando)
-{
-    <Spinner />
-}
-else if (_lista.Count == 0)
-{
-    <div class="text-muted">No hay establecimientos registrados.</div>
-}
-else
-{
-    <div class="row g-3">
-        @foreach (var e in _lista.OrderBy(x => x.Estado).ThenBy(x => x.Nombre))
+<RoleGate Permitidos="Roles.Lectura">
+    <div class="d-flex justify-content-between align-items-center mb-3">
+        <h1 class="h3 mb-0">Establecimientos</h1>
+        @if (Puede(Rol.AdminEmpresa))
         {
-            var potreros = L.Potreros.Values.Where(p => p.IdEstablecimiento == e.IdEstablecimiento && p.Estado == EstadoRegistro.Activo).ToList();
-            <div class="col-md-6 col-xl-4">
-                <a class="card h-100 text-decoration-none text-body @(e.Estado != EstadoRegistro.Activo ? "opacity-50" : "")" href="establecimientos/@e.IdEstablecimiento">
-                    <div class="card-body">
-                        <div class="d-flex justify-content-between">
-                            <h5 class="card-title mb-1">@e.Nombre</h5>
-                            <Badge Valor="e.Estado" />
-                        </div>
-                        <div class="small text-muted mb-2">@e.UbicacionDescripcion</div>
-                        @if (Sesion.IdEmpresaActiva is null)
-                        {
-                            <div class="small mb-2">Empresa: @_empresas.GetValueOrDefault(e.IdEmpresa)</div>
-                        }
-                        <div class="d-flex gap-4">
-                            <div><div class="fs-5 fw-semibold">@e.SuperficieTotalHa.ToString("N0")</div><div class="small text-muted">ha totales</div></div>
-                            <div><div class="fs-5 fw-semibold">@potreros.Count</div><div class="small text-muted">potreros</div></div>
-                            <div><div class="fs-5 fw-semibold">@potreros.Sum(p => p.SuperficieHa).ToString("N0")</div><div class="small text-muted">ha delimitadas</div></div>
-                        </div>
-                    </div>
-                </a>
-            </div>
+            <a class="btn btn-primary" href="establecimientos/nuevo">Nuevo establecimiento</a>
         }
     </div>
-}
+    @if (Puede(Rol.Ingeniero, Rol.Operario))
+    {
+        <p class="text-muted small">Se muestran los establecimientos en los que usted es responsable vigente.</p>
+    }
 
-<EstablecimientoForm @bind-Visible="_mostrarForm" Modelo="_form" EsNuevo="true" Guardado="AlGuardar" />
+    <div class="row g-2 mb-3">
+        <div class="col-md-4"><input class="form-control" placeholder="Buscar por nombre o ubicación" @bind="_filtro.Texto" @bind:after="() => IrAAsync(1)" /></div>
+        @if (Sesion.EsSuperAdmin)
+        {
+            <div class="col-md-3">
+                <select class="form-select" @bind="_filtro.IdEmpresa" @bind:after="() => IrAAsync(1)">
+                    <option value="">Todas las empresas</option>
+                    @foreach (var e in _empresas) { <option value="@e.IdEmpresa">@e.RazonSocial</option> }
+                </select>
+            </div>
+        }
+        <div class="col-md-3 d-flex align-items-center">
+            <div class="form-check">
+                <input class="form-check-input" type="checkbox" id="inact" @bind="_filtro.IncluirInactivos" @bind:after="() => IrAAsync(1)" />
+                <label class="form-check-label" for="inact">Incluir inactivos</label>
+            </div>
+        </div>
+    </div>
+
+    <Alertas Error="@Error" Exito="@Exito" />
+
+    @if (Cargando)
+    {
+        <Spinner />
+    }
+    else
+    {
+        <div class="row g-3">
+            <div class="col-xl-7">
+                <div class="table-responsive">
+                    <table class="table table-hover align-middle">
+                        <thead><tr><th>Nombre</th>@if (Sesion.EsSuperAdmin) { <th>Empresa</th> }<th>Ubicación</th><th class="text-end">Superficie</th><th class="text-end">Potreros</th><th class="text-end">Resp.</th><th>Estado</th></tr></thead>
+                        <tbody>
+                            @foreach (var e in _pagina.Items)
+                            {
+                                <tr>
+                                    <td><a class="fw-semibold" href="establecimientos/@e.IdEstablecimiento">@e.Nombre</a></td>
+                                    @if (Sesion.EsSuperAdmin) { <td>@e.NombreEmpresa</td> }
+                                    <td class="small">@e.UbicacionDescripcion</td>
+                                    <td class="text-end">@Ha(e.SuperficieTotalHa)</td>
+                                    <td class="text-end">@e.CantidadPotrerosActivos</td>
+                                    <td class="text-end">@e.CantidadResponsablesVigentes</td>
+                                    <td><Badge Valor="@e.Estado" /></td>
+                                </tr>
+                            }
+                            @if (_pagina.Items.Count == 0)
+                            {
+                                <tr><td colspan="7" class="text-muted">No hay establecimientos.</td></tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+                <Paginador Pagina="_pagina.Pagina" TotalPaginas="_pagina.TotalPaginas" TotalItems="_pagina.TotalItems" IrA="IrAAsync" />
+            </div>
+            <div class="col-xl-5">
+                <Mapa Capas="_capas" Alto="460px" />
+            </div>
+        </div>
+    }
+</RoleGate>
 
 @code {
-    private List<Establecimiento> _lista = [];
-    private Dictionary<Guid, string> _empresas = [];
-    private bool _mostrarForm;
-    private Establecimiento _form = new();
+    [SupplyParameterFromQuery(Name = "empresa")] public Guid? EmpresaInicial { get; set; }
+
+    private readonly FiltroEstablecimientos _filtro = new();
+    private PaginaResultado<EstablecimientoResponse> _pagina = PaginaResultado<EstablecimientoResponse>.Vacia();
+    private List<EmpresaResponse> _empresas = [];
+    private List<CapaMapa?> _capas = [];
+    private bool _inicializado;
 
     protected override async Task CargarAsync()
     {
-        _lista = await Api.ListarAsync<Establecimiento>();
-        if (Sesion.EsSuperAdmin)
-            _empresas = (await Api.ListarAsync<Empresa>()).ToDictionary(x => x.IdEmpresa, x => x.RazonSocial);
+        if (!Puede(Roles.Lectura)) return;
+        if (!_inicializado)
+        {
+            _inicializado = true;
+            _filtro.IdEmpresa = EmpresaInicial;
+            if (Sesion.EsSuperAdmin) _empresas = await Api.TodasLasEmpresasAsync();
+        }
+        _pagina = await Api.EstablecimientosAsync(_filtro);
+        _capas = _pagina.Items.Select(e => CapaMapa.DePunto(e.CoordenadasCentroide?.Latitud, e.CoordenadasCentroide?.Longitud, "#2e7d32",
+            e.Nombre, $"{e.CantidadPotrerosActivos} potreros · {Ha(e.SuperficieTotalHa)}", $"establecimientos/{e.IdEstablecimiento}", 9)).ToList();
     }
 
-    private void Nuevo()
+    private async Task IrAAsync(int p)
     {
-        _form = new Establecimiento { IdEmpresa = Sesion.IdEmpresaActiva!.Value };
-        _mostrarForm = true;
-    }
-
-    private async Task AlGuardar(Establecimiento e)
-    {
-        L.Invalidar();
-        await L.CargarAsync();
-        Nav.NavigateTo($"establecimientos/{e.IdEstablecimiento}");
+        _filtro.Pagina = p;
+        await RecargarAsync();
     }
 }

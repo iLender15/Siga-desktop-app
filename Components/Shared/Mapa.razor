@@ -1,0 +1,119 @@
+@implements IAsyncDisposable
+@inject IJSRuntime JS
+@* Mapa Leaflet (OpenStreetMap / satélite). Modos: Ver, Poligono (dibujo de límites RF-07) y Punto (selección de ubicación). *@
+
+<div @ref="_el" class="mapa border rounded" style="height:@Alto"></div>
+@if (Modo == ModoMapa.Poligono)
+{
+    <div class="d-flex flex-wrap gap-2 align-items-center small mt-1 d-print-none">
+        <span class="text-muted">Clic en el mapa para agregar vértices · arrastre para mover · clic derecho para quitar.</span>
+        <button type="button" class="btn btn-sm btn-outline-secondary ms-auto" @onclick="DeshacerAsync">Deshacer vértice</button>
+        <button type="button" class="btn btn-sm btn-outline-danger" @onclick="LimpiarAsync">Borrar polígono</button>
+    </div>
+}
+else if (Modo == ModoMapa.Punto)
+{
+    <div class="small text-muted mt-1 d-print-none">Clic en el mapa para fijar la ubicación (el marcador se puede arrastrar).</div>
+}
+
+@code {
+    public enum ModoMapa { Ver, Poligono, Punto }
+
+    [Parameter] public IReadOnlyList<CapaMapa?>? Capas { get; set; }
+    [Parameter] public string Alto { get; set; } = "420px";
+    [Parameter] public ModoMapa Modo { get; set; } = ModoMapa.Ver;
+    /// <summary>Vértices iniciales [lat, lng] en modo polígono.</summary>
+    [Parameter] public List<double[]>? Vertices { get; set; }
+    [Parameter] public EventCallback<List<double[]>> VerticesChanged { get; set; }
+    [Parameter] public CoordenadaDto? Punto { get; set; }
+    [Parameter] public EventCallback<CoordenadaDto> PuntoChanged { get; set; }
+
+    private ElementReference _el;
+    private DotNetObjectReference<Mapa>? _ref;
+    private IReadOnlyList<CapaMapa?>? _capasDibujadas;
+    private ModoMapa? _modoActivo;
+    private bool _listo;
+    private List<double[]>? _verticesPropios;
+    private (double?, double?) _puntoPropio;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        try
+        {
+            if (firstRender) _ref = DotNetObjectReference.Create(this);
+
+            if (!ReferenceEquals(_capasDibujadas, Capas) || firstRender)
+            {
+                _capasDibujadas = Capas;
+                await JS.InvokeVoidAsync("siga.mapa.dibujar", _el, (Capas ?? []).Where(c => c is not null), Modo == ModoMapa.Ver || firstRender);
+            }
+
+            if (_modoActivo != Modo)
+            {
+                _modoActivo = Modo;
+                await IniciarModoAsync();
+            }
+            else if (Modo == ModoMapa.Poligono && !ReferenceEquals(Vertices, _verticesPropios))
+            {
+                // Los vértices cambiaron desde fuera (importación de KML/GeoJSON).
+                await IniciarModoAsync();
+            }
+            else if (Modo == ModoMapa.Punto && (Punto?.Latitud, Punto?.Longitud) != _puntoPropio)
+            {
+                _puntoPropio = (Punto?.Latitud, Punto?.Longitud);
+                await JS.InvokeVoidAsync("siga.mapa.moverPunto", _el, Punto?.Latitud, Punto?.Longitud);
+            }
+            _listo = true;
+        }
+        catch (JSDisconnectedException) { }
+        catch (JSException ex) when (!_listo)
+        {
+            Console.Error.WriteLine($"Mapa no disponible: {ex.Message}");
+        }
+    }
+
+    private async Task IniciarModoAsync()
+    {
+        switch (Modo)
+        {
+            case ModoMapa.Poligono:
+                _verticesPropios = Vertices;
+                await JS.InvokeVoidAsync("siga.mapa.editarPoligono", _el, _ref, Vertices ?? []);
+                break;
+            case ModoMapa.Punto:
+                _puntoPropio = (Punto?.Latitud, Punto?.Longitud);
+                await JS.InvokeVoidAsync("siga.mapa.elegirPunto", _el, _ref, Punto?.Latitud, Punto?.Longitud);
+                break;
+            default:
+                await JS.InvokeVoidAsync("siga.mapa.terminarEdicion", _el);
+                break;
+        }
+    }
+
+    [JSInvokable]
+    public async Task PoligonoCambiado(double[][] vertices)
+    {
+        _verticesPropios = vertices.ToList();
+        await VerticesChanged.InvokeAsync(_verticesPropios);
+    }
+
+    [JSInvokable]
+    public async Task PuntoElegido(double lat, double lng)
+    {
+        lat = Math.Round(lat, 6);
+        lng = Math.Round(lng, 6);
+        _puntoPropio = (lat, lng);
+        await PuntoChanged.InvokeAsync(CoordenadaDto.De(lat, lng)!);
+    }
+
+    private Task DeshacerAsync() => JS.InvokeVoidAsync("siga.mapa.deshacerVertice", _el).AsTask();
+    private Task LimpiarAsync() => JS.InvokeVoidAsync("siga.mapa.limpiarPoligono", _el).AsTask();
+
+    public async ValueTask DisposeAsync()
+    {
+        try { await JS.InvokeVoidAsync("siga.mapa.destruir", _el); }
+        catch (JSDisconnectedException) { }
+        catch (JSException) { }
+        _ref?.Dispose();
+    }
+}
